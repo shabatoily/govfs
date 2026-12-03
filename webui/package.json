@@ -15,7 +15,7 @@
     "@testing-library/jest-dom": "^6.9.1",
     "@testing-library/svelte": "^5.4.2",
     "@tsconfig/svelte": "^5.0.6",
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.11",
     "autoprefixer": "^10.7.0",
     "@typescript-eslint/types": "^8.74.0",
     "jsdom": "^27.4.0",
