@@ -12,11 +12,11 @@
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "^6.2.4",
+    "@tailwindcss/postcss": "4.3.5",
     "@testing-library/jest-dom": "^6.9.1",
     "@testing-library/svelte": "^5.4.2",
     "@tsconfig/svelte": "^5.0.9",
     "@types/node": "^26.6.11",
-    "autoprefixer": "^10.7.0",
     "@typescript-eslint/types": "^8.74.0",
     "jsdom": "^27.4.0",
     "lucide-svelte": "^1.0.1",
