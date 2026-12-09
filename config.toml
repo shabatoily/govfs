@@ -38,7 +38,7 @@ idleTimeout = "30m"
 type = "badger"
 
 [vfs.driver.badger]
-# 사용자 드라이브별 캐시 한도(MiB)
+# Badger 드라이브별 캐시 한도(MiB)
 cacheSize = 100
 blockCacheSize = 256
 path = "~/.govfs/drives"
@@ -46,8 +46,15 @@ encryptKeyRotateDuration = "24h"
 gcInterval = "5m"
 gcDiscardRatio = 0.7
 
-[vfs.driver.localstorage]
-path = "~/.govfs/drives"
+#[vfs.driver.localstorage]
+#path = "~/.govfs/drives"
+
+#[vfs.driver.bbolt]
+#path = "~/.govfs/drivers"
+#timeout = "1s"
+#initialMmapSize = 0
+#freelistType = "array"
+#noFreelistSync = false
 
 [vfs.logger]
 path = "~/.govfs/logs/vfs.log"
