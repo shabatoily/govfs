@@ -76,13 +76,14 @@ export SERVER_AUTH_ADMIN_USERNAME=admin
 export SERVER_AUTH_ADMIN_PASSWORD='change-this-password'
 export SERVER_AUTH_JWT_SECRET='change-this-to-a-long-random-secret'
 
-go run ./cmd/govfs
+go run ./cmd/govfs serve
 ```
 
-다른 설정 파일은 명시적으로 지정합니다.
+`govfs serve`는 포그라운드에서 실행되며 Ctrl+C로 종료할 수 있습니다.
+다른 설정 파일은 `--config`로 지정합니다.
 
 ```bash
-go run ./cmd/govfs -config /path/to/config.toml
+go run ./cmd/govfs serve --config /path/to/config.toml
 ```
 
 설치된 서버 바이너리는 사용자 서비스로 등록해 터미널과 분리하여 실행할 수 있습니다.
