@@ -126,8 +126,16 @@ func newRootCommand(appInfo config.AppInfo) *cobra.Command {
 	var configPath string
 	var prg *program
 	var svc service.Service
-	var root *cobra.Command
+	serveCommand := &cobra.Command{
+		Use:   "serve",
+		Short: "Run the govfs server in the foreground",
+		Args:  cobra.NoArgs,
+		RunE: func(_ *cobra.Command, _ []string) error {
+			return prg.runForeground()
+		},
+	}
 
+	var root *cobra.Command
 	root = &cobra.Command{
 		Use:               appInfo.Name,
 		Short:             appInfo.Description,
@@ -140,12 +148,13 @@ func newRootCommand(appInfo config.AppInfo) *cobra.Command {
 				return err
 			}
 			prg = &program{appInfo: appInfo, configPath: path}
-			if command == root {
-				if service.Interactive() {
-					return nil
+			if command == serveCommand || (command == root && service.Interactive()) {
+				return nil
+			}
+			if command != root {
+				if err := checkServiceUser(runtime.GOOS, os.Geteuid()); err != nil {
+					return err
 				}
-			} else if err := checkServiceUser(runtime.GOOS, os.Geteuid()); err != nil {
-				return err
 			}
 
 			svc, err = newService(prg)
@@ -196,7 +205,7 @@ func newRootCommand(appInfo config.AppInfo) *cobra.Command {
 		},
 	})
 
-	root.AddCommand(serviceCommand)
+	root.AddCommand(serveCommand, serviceCommand)
 	root.AddCommand(&cobra.Command{
 		Use:               "version",
 		Short:             "Show govfs version",

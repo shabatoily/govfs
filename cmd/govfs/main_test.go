@@ -3,8 +3,10 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"net"
 	"net/http"
+	"os"
 	"path/filepath"
 	"sync"
 	"testing"
@@ -104,6 +106,17 @@ func TestLoadAppReturnsConfigError(t *testing.T) {
 	app, address, err := p.loadApp(context.Background())
 	if err == nil || app != nil || address != "" {
 		t.Fatalf("loadApp = %v, %q, %v", app, address, err)
+	}
+}
+
+func TestServeUsesConfigFlag(t *testing.T) {
+	root := newRootCommand(config.AppInfo{Name: "govfs"})
+	path := filepath.Join(t.TempDir(), "missing.toml")
+	root.SetArgs([]string{"serve", "--config", path})
+
+	var pathErr *os.PathError
+	if err := root.Execute(); !errors.As(err, &pathErr) || pathErr.Path != path {
+		t.Fatalf("serve configuration error = %v, want path error for %s", err, path)
 	}
 }
 
