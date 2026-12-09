@@ -44,6 +44,80 @@ Vite, TailwindCSS를 사용합니다.
 
 ## Install and Build
 
+릴리즈의 서버와 CLI는 `bash install.sh`로 `~/.govfs/bin`에 설치합니다.
+설치에는 `sudo`가 필요하지 않습니다. 설치 후 사용 중인 셸에 맞게 `PATH`를
+설정하면 기존 `/usr/local/bin` 설치본보다 새 실행 파일을 먼저 사용합니다.
+
+Zsh, Bash, POSIX sh에서는 현재 터미널에서 다음 명령을 실행합니다.
+
+```bash
+export PATH="$HOME/.govfs/bin:$PATH"
+```
+
+새 터미널에도 적용하려면 같은 줄을 아래 시작 파일에 추가합니다.
+
+| 셸 | 시작 파일 |
+| --- | --- |
+| Zsh | `~/.zshrc` |
+| Bash 대화형 비로그인 셸 | `~/.bashrc` |
+| Bash 로그인 셸 | `~/.bash_profile`, `~/.bash_login`, `~/.profile` 중 처음으로 읽을 수 있는 파일. 모두 없으면 `~/.bash_profile`을 만듭니다. |
+| POSIX sh 로그인 셸 | `~/.profile` |
+
+Fish에서는 아래 명령을 한 번 실행하면 현재 셸과 새 터미널에 적용됩니다.
+
+```fish
+fish_add_path --move "$HOME/.govfs/bin"
+```
+
+### 기존 `/usr/local/bin` 설치에서 이전하기
+
+설치 경로만 바꾸는 경우, 같은 사용자 계정에서 기존 설정과 데이터 경로를
+그대로 사용하면 저장 데이터를 이어서 사용할 수 있습니다. 설치 스크립트는
+기존 `~/.govfs/config.toml`을 보존합니다. 스크립트는 최신 릴리즈를 설치하므로,
+오래된 버전에서 이전할 때는 [릴리즈 노트](https://github.com/meteormin/govfs/releases)의
+호환성 안내를 확인하세요. 사용자 시스템 도입 전의 단일 Badger DB는
+[별도 이전 절차](docs/features/USER_SYSTEM_VALIDATION.md)를 따릅니다.
+
+1. 서비스를 등록해 사용 중이면 기존 바이너리로 중지합니다. 직접 실행 중인
+   서버는 실행한 터미널에서 종료합니다. 서버 중지 후 기존 설정과 실제 데이터
+   디렉터리를 백업하세요.
+
+   ```bash
+   /usr/local/bin/govfs service stop
+   ```
+
+2. 같은 사용자 계정에서 새 스크립트로 설치하고 실행 파일 경로를 확인합니다.
+
+   ```bash
+   bash install.sh
+   # 설치 완료 메시지에서 사용 중인 셸에 맞게 PATH를 설정합니다.
+   command -v govfs
+   command -v govfs-cli
+   ```
+
+3. 기존 서비스는 이전 바이너리의 절대 경로를 참조하므로 등록을 갱신합니다.
+   별도 설정 파일이나 `SERVER_AUTH_*` 환경 변수로 서비스를 등록했다면 같은
+   값으로 다시 등록하세요.
+
+   ```bash
+   /usr/local/bin/govfs service uninstall
+   "$HOME/.govfs/bin/govfs" service install
+   "$HOME/.govfs/bin/govfs" service start
+   "$HOME/.govfs/bin/govfs" service status
+   ```
+
+4. 새 서버에서 기존 데이터가 보이는지 확인한 뒤, 이전 바이너리가 더 이상
+   필요 없다면 두 파일을 정리합니다. 시스템 디렉터리에 쓰기 권한이 필요할 수
+   있습니다.
+
+   ```bash
+   sudo rm -f /usr/local/bin/govfs /usr/local/bin/govfs-cli
+   ```
+
+### 소스에서 빌드하기
+
+소스에서 빌드하려면 다음 명령을 실행합니다.
+
 ```bash
 git clone https://github.com/shabatoily/govfs.git
 cd govfs
@@ -314,9 +388,9 @@ govfs-cli update --server  # CLI와 같은 디렉터리의 로컬 govfs도 함�
 ```
 
 `--server`는 접속 대상인 원격 서버를 업데이트하지 않습니다. 심볼릭 링크로
-실행했다면 실제 바이너리 경로를 갱신합니다. 설치 디렉터리에 쓰기 권한이
-필요하며 `/usr/local/bin` 설치는 필요에 따라 `sudo govfs-cli update --server`로
-실행합니다. 설정 파일, 로그인 세션 및 저장 데이터는 변경하지 않습니다.
+실행했다면 실제 바이너리 경로를 갱신합니다. `~/.govfs/bin`에 설치한
+바이너리는 일반 사용자 권한으로 업데이트할 수 있습니다. 설정 파일, 로그인
+세션 및 저장 데이터는 그대로 유지됩니다.
 
 업데이트는 하나의 릴리즈 버전을 고정하고 `checksums.txt`의 SHA-256을 검증한
 후 바이너리를 교체합니다. 체크섬이 없는 이전 릴리즈는 업데이트 대상으로
