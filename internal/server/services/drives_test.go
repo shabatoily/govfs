@@ -15,17 +15,19 @@ import (
 	vfs "github.com/shabatoily/govfs"
 	"github.com/shabatoily/govfs/pkg/drivers"
 	"github.com/shabatoily/govfs/pkg/drivers/badger"
+	"github.com/shabatoily/govfs/pkg/drivers/bbolt"
 	"github.com/shabatoily/govfs/pkg/drivers/localstorage"
 )
 
 func TestDriveManagerSeparatesUsers(t *testing.T) {
-	for _, driverType := range []drivers.DriverType{drivers.DriverTypeBadger, drivers.DriverTypeLocalStorage} {
+	for _, driverType := range []drivers.DriverType{drivers.DriverTypeBadger, drivers.DriverTypeBBolt, drivers.DriverTypeLocalStorage} {
 		t.Run(string(driverType), func(t *testing.T) {
 			root := filepath.Join(t.TempDir(), "drives")
 			manager := NewDriveManager(DriveManagerConfig{
 				Driver: drivers.Config{
 					Type:         driverType,
 					Badger:       badger.Config{Path: root},
+					BBolt:        bbolt.Config{Path: root},
 					LocalStorage: localstorage.Config{Path: root},
 				},
 				IdleTimeout: time.Hour,

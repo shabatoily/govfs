@@ -19,6 +19,7 @@ require (
 	github.com/stretchr/testify v1.12.1
 	github.com/swaggo/swag/v2 v2.0.0-rc6
 	github.com/valyala/fasthttp v1.81.0
+	go.etcd.io/bbolt v1.5.1
 	golang.org/x/crypto v0.59.0
 )
 

@@ -26,7 +26,7 @@ Fiber Server
             └── drives/{user UUID}: selected VFS driver
 ```
 
-서버의 `vfs.driver.type`은 `badger`와 `localstorage`를 지원합니다. 자세한 구조는
+서버의 `vfs.driver.type`은 `badger`, `bbolt`, `localstorage`를 지원합니다. 자세한 구조는
 [DESIGN.md](./DESIGN.md), 선택 기준은 [BENCHMARK.md](./BENCHMARK.md)를
 참조하세요. 암호화 키 rotation과 `/badger/*` 진단 API는 Badger 전용입니다.
 
@@ -180,11 +180,11 @@ route = false
 enabled = true
 
 [vfs]
-# 유휴 사용자 드라이브를 닫기까지의 시간. 0이면 비활성화
+# 유휴 사용자 드라이브를 닫기까지의 시간. 생략하거나 0이면 기본값 30m
 idleTimeout = "30m"
 
 [vfs.driver]
-# badger 또는 localstorage
+# badger, bbolt, localstorage
 type = "badger"
 
 [vfs.driver.badger]
@@ -198,6 +198,19 @@ encryptKeyRotateDuration = "24h"
 gcInterval = "5m"
 gcDiscardRatio = 0.7
 
+[vfs.driver.bbolt]
+# 사용자 DB 파일: {path}/{user UUID}.db
+path = "~/.govfs/drives"
+# DB 파일 잠금 대기 시간
+timeout = "1s"
+# 초기 메모리 매핑 크기(바이트). 0은 bbolt 기본값
+# Windows에서는 이 값에 맞춰 파일이 즉시 확장될 수 있습니다.
+initialMmapSize = 0
+# 빈 페이지 관리 방식: array 또는 hashmap
+freelistType = "array"
+# true이면 빈 페이지 목록 기록을 생략하고 DB를 다시 열 때 재구성합니다.
+noFreelistSync = false
+
 [vfs.driver.localstorage]
 # type = "localstorage"일 때 사용자 파일 루트
 path = "~/.govfs/drives"
@@ -209,8 +222,10 @@ path = "~/.govfs/logs/vfs.log"
 level = -1
 ```
 
-Viper는 설정 키의 점을 밑줄로 바꾼 환경 변수로 값을 덮어씁니다. 예를 들어
-`server.auth.jwt.secret`은 `SERVER_AUTH_JWT_SECRET`으로 지정할 수 있습니다.
+서버 설정은 설정 파일에서 읽습니다. 파일에 있는 키의 환경 변수 이름은
+대문자로 변환하고 점을 밑줄로 바꿔 정합니다. 예를 들어
+`SERVER_AUTH_ADMIN_USERNAME`은 `server.auth.admin.username`을 덮어씁니다.
+인증 설정의 `${...}` 표기는 환경 변수 이름을 알려주는 힌트입니다.
 `~`로 시작하는 로그와 드라이버 경로는 실행 사용자의 홈 디렉터리로 확장됩니다.
 
 사용자 드라이브 루트를 변경할 때는 기존 데이터 이전 절차를 먼저 확인하세요.

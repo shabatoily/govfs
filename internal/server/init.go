@@ -21,6 +21,7 @@ import (
 	"github.com/shabatoily/govfs/internal/server/middlewares"
 	"github.com/shabatoily/govfs/internal/server/services"
 	"github.com/shabatoily/govfs/internal/types"
+	"github.com/shabatoily/govfs/pkg/drivers"
 	"github.com/shabatoily/govfs/pkg/drivers/badger"
 	vfsLog "github.com/shabatoily/govfs/pkg/log"
 	"github.com/shabatoily/govfs/webui"
@@ -48,9 +49,11 @@ type serverContext struct {
 func Init(cfg *config.Config) (*fiber.App, error) {
 	var driveRoot string
 	switch cfg.VFS.Driver.Type {
-	case "badger":
+	case drivers.DriverTypeBadger:
 		driveRoot = cfg.VFS.Driver.Badger.Path
-	case "localstorage":
+	case drivers.DriverTypeBBolt:
+		driveRoot = cfg.VFS.Driver.BBolt.Path
+	case drivers.DriverTypeLocalStorage:
 		driveRoot = cfg.VFS.Driver.LocalStorage.Path
 	default:
 		return nil, fmt.Errorf("unsupported VFS driver: %s", cfg.VFS.Driver.Type)

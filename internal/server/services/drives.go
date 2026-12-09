@@ -135,6 +135,8 @@ func (m *DriveManager) open(userID uuid.UUID) (vfs.VFS, error) {
 	case drivers.DriverTypeBadger:
 		config.Badger.Path = filepath.Join(config.Badger.Path, userID.String())
 		config.Badger.EncryptKey = nil
+	case drivers.DriverTypeBBolt:
+		config.BBolt.Path = filepath.Join(config.BBolt.Path, userID.String()+".db")
 	case drivers.DriverTypeLocalStorage:
 		config.LocalStorage.Path = filepath.Join(config.LocalStorage.Path, userID.String())
 	}
