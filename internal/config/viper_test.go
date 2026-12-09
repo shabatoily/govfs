@@ -10,14 +10,15 @@ import (
 	"github.com/shabatoily/govfs/pkg/drivers"
 )
 
-func TestVFSIdleTimeoutDefaultAndDisable(t *testing.T) {
+func TestVFSIdleTimeout(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		content string
 		want    time.Duration
 	}{
 		{"default", "", 30 * time.Minute},
-		{"disabled", "[vfs]\nidleTimeout = 0\n", 0},
+		{"zero", "[vfs]\nidleTimeout = 0\n", 30 * time.Minute},
+		{"configured", "[vfs]\nidleTimeout = \"5m\"\n", 5 * time.Minute},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "config.toml")
@@ -35,9 +36,9 @@ func TestVFSIdleTimeoutDefaultAndDisable(t *testing.T) {
 	}
 }
 
-func TestBadgerCacheEnvironmentOverrides(t *testing.T) {
+func TestBadgerCacheEnvironmentOverrideRequiresConfigKey(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.toml")
-	if err := os.WriteFile(path, []byte("[vfs.driver]\ntype = \"badger\"\n[vfs.driver.badger]\ncacheSize = 16\nblockCacheSize = 32\n"), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte("[vfs.driver]\ntype = \"badger\"\n[vfs.driver.badger]\ncacheSize = 16\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("VFS_DRIVER_BADGER_CACHESIZE", "24")
@@ -46,7 +47,7 @@ func TestBadgerCacheEnvironmentOverrides(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.VFS.Driver.Badger.CacheSize != 24 || cfg.VFS.Driver.Badger.BlockCacheSize != 64 {
+	if cfg.VFS.Driver.Badger.CacheSize != 24 || cfg.VFS.Driver.Badger.BlockCacheSize != 0 {
 		t.Fatalf("unexpected cache sizes: %+v", cfg.VFS.Driver.Badger)
 	}
 }
@@ -132,5 +133,57 @@ func TestResolveConfigRejectsInvalidLogDirectory(t *testing.T) {
 	cfg.Server.Logger.Path = filepath.Join(parent, "server.log")
 	if err := resolveConfig(&cfg); err == nil {
 		t.Fatal("log parent is a file, want error")
+	}
+}
+
+func TestBBoltTuningOptions(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	content := `
+[vfs.driver]
+type = "bbolt"
+
+[vfs.driver.bbolt]
+timeout = "2s"
+initialMmapSize = 8388608
+freelistType = "hashmap"
+noFreelistSync = true
+`
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := LoadWithViper(path, AppInfo{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts := cfg.VFS.Driver.BBolt.Options()
+	if opts.Timeout != 2*time.Second || opts.InitialMmapSize != 8<<20 || opts.FreelistType != "hashmap" || !opts.NoFreelistSync {
+		t.Fatalf("unexpected bbolt options: %s", opts)
+	}
+}
+
+func TestAuthEnvironmentOverrides(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	content := `
+[server.auth.admin]
+username = "${SERVER_AUTH_ADMIN_USERNAME}"
+password = "${SERVER_AUTH_ADMIN_PASSWORD}"
+
+[server.auth.jwt]
+secret = "${SERVER_AUTH_JWT_SECRET}"
+`
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SERVER_AUTH_ADMIN_USERNAME", "config-admin")
+	t.Setenv("SERVER_AUTH_ADMIN_PASSWORD", "literal-$password")
+	t.Setenv("SERVER_AUTH_JWT_SECRET", "config-secret")
+	cfg, err := LoadWithViper(path, AppInfo{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Server.Auth.Admin.Username != "config-admin" ||
+		cfg.Server.Auth.Admin.Password != "literal-$password" ||
+		cfg.Server.Auth.JWT.Secret != "config-secret" {
+		t.Fatal("unexpected authentication configuration")
 	}
 }

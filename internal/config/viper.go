@@ -14,7 +14,7 @@ import (
 const defaultConfigName = "config"
 
 // LoadWithViper는 지정된 파일 경로에서 Viper 라이브러리를 사용하여 설정을 로드하고
-// 환경 변수 및 기본값과 병합하여 검증된 최종 설정 객체를 반환합니다.
+// 설정 파일의 키에 대응하는 환경 변수와 기본값을 적용합니다.
 func LoadWithViper(in string, appInfo AppInfo) (*Config, error) {
 	if in == "" {
 		in = defaultConfigName
@@ -27,9 +27,6 @@ func LoadWithViper(in string, appInfo AppInfo) (*Config, error) {
 	v.SetConfigFile(in)
 	v.AutomaticEnv()
 	v.SetEnvKeyReplacer(strings.NewReplacer(".", "_"))
-	v.SetDefault("vfs.idleTimeout", DefaultConfig.VFS.IdleTimeout)
-	v.SetDefault("vfs.driver.badger.cacheSize", 0)
-	v.SetDefault("vfs.driver.badger.blockCacheSize", 0)
 	err := v.ReadInConfig()
 	if err != nil {
 		return nil, err
@@ -64,11 +61,16 @@ func resolveConfigPath(in string) string {
 }
 
 func resolveConfig(cfg *Config) error {
+	if cfg.VFS.IdleTimeout == 0 {
+		cfg.VFS.IdleTimeout = DefaultConfig.VFS.IdleTimeout
+	}
+
 	paths := []*string{
 		&cfg.Server.Logger.Path,
 		&cfg.Server.Logger.AccessLogPath,
 		&cfg.VFS.Logger.Path,
 		&cfg.VFS.Driver.Badger.Path,
+		&cfg.VFS.Driver.BBolt.Path,
 		&cfg.VFS.Driver.LocalStorage.Path,
 	}
 	for _, path := range paths {

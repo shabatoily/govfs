@@ -2,24 +2,33 @@ package drivers_test
 
 import (
 	"io"
+	"path/filepath"
 	"strings"
 	"testing"
 	"uuid"
 
 	vfs "github.com/shabatoily/govfs"
+	"github.com/shabatoily/govfs/pkg/drivers"
 	"github.com/shabatoily/govfs/pkg/drivers/badger"
+	"github.com/shabatoily/govfs/pkg/drivers/bbolt"
 	"github.com/shabatoily/govfs/pkg/drivers/localstorage"
 	"github.com/stretchr/testify/require"
 )
 
 func TestTransfers(t *testing.T) {
-	for _, driver := range []string{"badger", "localstorage"} {
+	for _, driver := range []string{"badger", "bbolt", "localstorage"} {
 		t.Run(driver, func(t *testing.T) {
 			var fs vfs.VFS
 			var err error
-			if driver == "badger" {
+			switch driver {
+			case "badger":
 				fs, err = badger.New(&badger.Config{InMemory: true})
-			} else {
+			case "bbolt":
+				fs, err = drivers.New(&drivers.Config{
+					Type:  drivers.DriverTypeBBolt,
+					BBolt: bbolt.Config{Path: filepath.Join(t.TempDir(), "drive.db")},
+				})
+			default:
 				fs, err = localstorage.New(&localstorage.Config{Path: t.TempDir()})
 			}
 			require.NoError(t, err)

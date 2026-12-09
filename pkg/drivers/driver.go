@@ -6,6 +6,7 @@ import (
 
 	vfs "github.com/shabatoily/govfs"
 	driverBadger "github.com/shabatoily/govfs/pkg/drivers/badger"
+	driverBolt "github.com/shabatoily/govfs/pkg/drivers/bbolt"
 	driverLocalStorage "github.com/shabatoily/govfs/pkg/drivers/localstorage"
 )
 
@@ -15,6 +16,8 @@ type DriverType string
 const (
 	// DriverTypeBadger는 BadgerDB 기반 드라이버입니다.
 	DriverTypeBadger DriverType = "badger"
+	// DriverTypeBBolt는 bbolt 기반 드라이버입니다.
+	DriverTypeBBolt DriverType = "bbolt"
 	// DriverTypeLocalStorage는 로컬 파일 시스템 기반 드라이버입니다.
 	DriverTypeLocalStorage DriverType = "localstorage"
 )
@@ -23,6 +26,7 @@ const (
 type Config struct {
 	Type         DriverType                `json:"type"`
 	Badger       driverBadger.Config       `json:"badger"`
+	BBolt        driverBolt.Config         `json:"bbolt"`
 	LocalStorage driverLocalStorage.Config `json:"localstorage"`
 }
 
@@ -36,6 +40,8 @@ func New(cfg *Config) (vfs.VFS, error) {
 	switch cfg.Type {
 	case DriverTypeBadger:
 		return driverBadger.New(&cfg.Badger)
+	case DriverTypeBBolt:
+		return driverBolt.New(&cfg.BBolt)
 	case DriverTypeLocalStorage:
 		return driverLocalStorage.New(&cfg.LocalStorage)
 	default:
