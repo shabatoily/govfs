@@ -4,7 +4,6 @@ package main
 import (
 	"context"
 	"errors"
-	"log"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -113,7 +112,7 @@ func (p *program) loadApp(ctx context.Context) (*fiber.App, string, error) {
 // @description Bearer 토큰을 "Bearer {token}" 형식으로 입력합니다.
 func main() {
 	if err := run(); err != nil {
-		log.Fatal(err)
+		os.Exit(1)
 	}
 }
 

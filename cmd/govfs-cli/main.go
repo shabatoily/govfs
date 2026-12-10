@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"os"
 	"os/signal"
 	"syscall"
 
@@ -14,6 +15,12 @@ import (
 )
 
 func main() {
+	if err := run(); err != nil {
+		os.Exit(1)
+	}
+}
+
+func run() error {
 	_ = godotenv.Load()
 
 	appInfo := cmd.GetAppInfo()
@@ -32,8 +39,5 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	err := root.ExecuteContext(ctx)
-	if err != nil {
-		panic(err)
-	}
+	return root.ExecuteContext(ctx)
 }
