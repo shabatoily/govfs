@@ -5,9 +5,9 @@ go 1.27.0
 require (
 	github.com/dgraph-io/badger/v4 v4.9.6
 	github.com/goccy/go-json v0.12.0
-	github.com/gofiber/contrib/v3/jwt v1.2.12
+	github.com/gofiber/contrib/v3/jwt v1.2.13
 	github.com/gofiber/fiber/v3 v3.7.0
-	github.com/golang-jwt/jwt/v5 v5.3.1
+	github.com/golang-jwt/jwt/v5 v5.4.0
 	github.com/jedib0t/go-pretty/v6 v6.9.3
 	github.com/joho/godotenv v1.5.1
 	github.com/kardianos/service v1.3.0
@@ -45,8 +45,8 @@ require (
 	github.com/go-openapi/swag/typeutils v0.29.2 // indirect
 	github.com/go-openapi/swag/yamlutils v0.29.2 // indirect
 	github.com/go-viper/mapstructure/v2 v2.5.0 // indirect
-	github.com/gofiber/schema v1.10.2 // indirect
-	github.com/gofiber/utils/v2 v2.6.5 // indirect
+	github.com/gofiber/schema v1.11.1 // indirect
+	github.com/gofiber/utils/v2 v2.6.6 // indirect
 	github.com/google/flatbuffers v25.12.19+incompatible // indirect
 	github.com/google/jsonschema-go v0.4.3 // indirect
 	github.com/google/uuid v1.6.0 // indirect
