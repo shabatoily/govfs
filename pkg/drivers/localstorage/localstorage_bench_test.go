@@ -6,7 +6,9 @@ import (
 	"io"
 	"os"
 	"testing"
+	"uuid"
 
+	vfs "github.com/shabatoily/govfs"
 	"github.com/shabatoily/govfs/pkg/log"
 	"github.com/stretchr/testify/require"
 )
@@ -127,5 +129,26 @@ func Benchmark_LocalStorage_Seek(b *testing.B) {
 		if _, err := f.Read(buf); err != nil {
 			b.Fatal(err)
 		}
+	}
+}
+
+// 인덱스 크기에 따른 생성 비용만 비교하도록 기존 파일의 메타데이터를 미리 채운다.
+func BenchmarkLocalIndexCreate(b *testing.B) {
+	for _, count := range []int{0, 10_000} {
+		b.Run(fmt.Sprint(count), func(b *testing.B) {
+			ls, cleanup := openBenchLS(b)
+			b.Cleanup(cleanup)
+			for i := range count {
+				name := fmt.Sprint(i)
+				m := vfs.Meta{ID: uuid.NewV4(), Name: name, Path: "/" + name}
+				ls.idMap[m.ID], ls.pathMap[m.Path] = m, m
+			}
+			b.ResetTimer()
+			for i := range b.N {
+				if _, err := ls.Create(fmt.Sprintf("/new%d", i), bytes.NewReader(nil)); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
 	}
 }

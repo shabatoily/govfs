@@ -60,7 +60,7 @@ audit:
 benchmark:
 	@echo "[benchmark] starting benchmark $(PRJ_NAME)"
 	@go test ./pkg/drivers/badger ./pkg/drivers/bbolt ./pkg/drivers/localstorage \
-		-run='^$$' -bench='.' -benchmem \
+		-run='^$$' -bench='^Benchmark_' -benchmem \
 		-benchtime=$(BENCHMARK_TIME) -count=$(BENCHMARK_COUNT) > "$(BENCHMARK_OUTPUT).raw"
 	@awk '\
 		BEGIN { pending = "" } \
