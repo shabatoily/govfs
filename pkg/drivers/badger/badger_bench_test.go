@@ -39,7 +39,7 @@ func Benchmark_BadgerVFS_Create(b *testing.B) {
 	for _, bm := range benchmarks {
 		b.Run(bm.name, func(b *testing.B) {
 			vfs, cleanup := openBenchDB(b)
-			defer cleanup()
+			b.Cleanup(cleanup)
 
 			data := make([]byte, bm.size)
 			b.SetBytes(int64(bm.size))
@@ -47,12 +47,11 @@ func Benchmark_BadgerVFS_Create(b *testing.B) {
 			_, err := vfs.Mkdir("/bench/")
 			require.NoError(b, err)
 
-			b.StopTimer()
 			paths := make([]string, b.N)
 			for i := range b.N {
 				paths[i] = fmt.Sprintf("/bench/%d", i)
 			}
-			b.StartTimer()
+			b.ResetTimer()
 
 			for i := range b.N {
 				_, err := vfs.Create(paths[i], bytes.NewReader(data))

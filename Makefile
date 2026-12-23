@@ -59,7 +59,7 @@ audit:
 .PHONY: benchmark
 benchmark:
 	@echo "[benchmark] starting benchmark $(PRJ_NAME)"
-	@go test ./pkg/drivers/badger ./pkg/drivers/localstorage \
+	@go test ./pkg/drivers/badger ./pkg/drivers/bbolt ./pkg/drivers/localstorage \
 		-run='^$$' -bench='.' -benchmem \
 		-benchtime=$(BENCHMARK_TIME) -count=$(BENCHMARK_COUNT) > "$(BENCHMARK_OUTPUT).raw"
 	@awk '\
@@ -72,10 +72,10 @@ benchmark:
 		pending != "" && /^[[:space:]]+[0-9]+[[:space:]]+[0-9.]+ ns\/op/ { \
 			print pending $$0; pending = ""; next \
 		} \
-		/^Benchmark_LocalStorage_/ { print } \
+		/^Benchmark_(LocalStorage|BoltVFS)_/ { print } \
 	' "$(BENCHMARK_OUTPUT).raw" > "$(BENCHMARK_OUTPUT).txt"
 	@count=$$(grep -c '^Benchmark_' "$(BENCHMARK_OUTPUT).txt"); \
-		expected=$$((14 * $(BENCHMARK_COUNT))); \
+		expected=$$((21 * $(BENCHMARK_COUNT))); \
 		test "$$count" -eq "$$expected" || { \
 			echo "[benchmark] expected $$expected results, got $$count"; exit 1; \
 		}
