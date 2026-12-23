@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"maps"
 	"os"
 	"path"
 	"strings"
@@ -178,8 +177,32 @@ func isInternalPath(value string) bool {
 		!strings.ContainsAny(value, "\\\x00") && !strings.HasPrefix(value, "../")
 }
 
+// indexChanges는 커밋 전까지 변경된 항목만 보관한다. 이동은 이전 경로 삭제와 새 경로 추가로 처리한다.
+type indexChanges struct {
+	remove, put []vfs.Meta
+}
+
+func (ls *LocalStorage) applyIndex(remove, put []vfs.Meta) {
+	for _, m := range remove {
+		delete(ls.idMap, m.ID)
+		delete(ls.pathMap, m.Path)
+	}
+	for _, m := range put {
+		ls.idMap[m.ID], ls.pathMap[m.Path] = m, m
+	}
+}
+
+func (ls *LocalStorage) setEntry(meta *vfs.Meta) func(*indexChanges) {
+	return func(changes *indexChanges) {
+		if old, ok := ls.idMap[meta.ID]; ok {
+			changes.remove = append(changes.remove, old)
+		}
+		changes.put = append(changes.put, *meta)
+	}
+}
+
 // transaction은 파일 변경 전에 복구 기록을 저장하고 파일과 인덱스를 함께 커밋합니다.
-func (ls *LocalStorage) transaction(stage func(*os.Root) ([]diskMove, error), update func()) (err error) {
+func (ls *LocalStorage) transaction(stage func(*os.Root) ([]diskMove, error), update func(*indexChanges)) (err error) {
 	root, err := os.OpenRoot(ls.basePath)
 	if err != nil {
 		return err
@@ -188,11 +211,14 @@ func (ls *LocalStorage) transaction(stage func(*os.Root) ([]diskMove, error), up
 	if err := root.Mkdir(transactionDir, privateDirectoryMode); err != nil {
 		return fmt.Errorf("unfinished storage transaction: %w", err)
 	}
-	beforeIDs, beforePaths := maps.Clone(ls.idMap), maps.Clone(ls.pathMap)
+	// 복원은 맵 자체를 교체하므로 이전 맵의 참조만 보존한다.
+	beforeIDs, beforePaths := ls.idMap, ls.pathMap
+	var changes indexChanges
 	committed := false
 	defer func() {
 		if !committed {
 			ls.idMap, ls.pathMap = beforeIDs, beforePaths
+			ls.applyIndex(changes.put, changes.remove)
 		}
 		recoveryErr := recoverTransaction(root)
 		if recoveryErr != nil {
@@ -204,12 +230,9 @@ func (ls *LocalStorage) transaction(stage func(*os.Root) ([]diskMove, error), up
 	if err != nil {
 		return err
 	}
-	update()
-	metas := make([]vfs.Meta, 0, len(ls.idMap))
-	for _, meta := range ls.idMap {
-		metas = append(metas, meta)
-	}
-	data, err := json.Marshal(metas)
+	update(&changes)
+	ls.applyIndex(changes.remove, changes.put)
+	data, err := ls.marshalIndex()
 	if err != nil {
 		return err
 	}
@@ -251,9 +274,14 @@ func (ls *LocalStorage) transaction(stage func(*os.Root) ([]diskMove, error), up
 
 // syncStaging은 복원·복사한 하위 파일과 디렉터리도 커밋 전에 동기화합니다.
 func syncStaging(root *os.Root) error {
-	return fs.WalkDir(root.FS(), transactionDir, func(name string, _ fs.DirEntry, err error) error {
+	return fs.WalkDir(root.FS(), transactionDir, func(name string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
+		}
+		// writeSynced, stageContent, copyRootFile에서 이미 동기화한 최상위 파일만 건너뛴다.
+		if name == transactionDir+"/index" || name == transactionDir+"/journal" ||
+			(name == transactionDir+"/new" && entry.Type().IsRegular()) {
+			return nil
 		}
 		file, err := root.Open(name)
 		if err != nil {

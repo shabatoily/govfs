@@ -135,3 +135,26 @@ func Benchmark_BadgerVFS_Seek(b *testing.B) {
 		}
 	}
 }
+
+// 전체 청크를 한 번에 요청하는 복사 경로의 읽기 비용을 측정한다.
+func BenchmarkBadgerFullChunk(b *testing.B) {
+	db, cleanup := openBenchDB(b)
+	b.Cleanup(cleanup)
+	data := make([]byte, 4*ChunkSize)
+	meta, err := db.Create("/full", bytes.NewReader(data))
+	require.NoError(b, err)
+	b.SetBytes(int64(len(data)))
+	b.ResetTimer()
+	for range b.N {
+		f, err := db.Open(meta.ID)
+		if err != nil {
+			b.Fatal(err)
+		}
+		if _, err := io.ReadFull(f, data); err != nil {
+			b.Fatal(err)
+		}
+		if err := f.Close(); err != nil {
+			b.Fatal(err)
+		}
+	}
+}

@@ -75,6 +75,32 @@ func TestPersistenceAndRestore(t *testing.T) {
 	require.ErrorIs(t, err, vfs.ErrNotFound)
 }
 
+func TestCopyChunksAcrossGrowth(t *testing.T) {
+	cfg := &Config{Path: filepath.Join(t.TempDir(), "copy.db")}
+	db, err := New(cfg)
+	require.NoError(t, err)
+	defer func() { require.NoError(t, db.Close()) }()
+	dir, err := db.Mkdir("/original")
+	require.NoError(t, err)
+	want := strings.Repeat("abcdefg", chunkSize+1)
+	_, err = db.Create("/original/file", strings.NewReader(want))
+	require.NoError(t, err)
+	_, err = db.Copy(dir.ID, "/copied")
+	require.NoError(t, err)
+	require.NoError(t, db.Delete(dir.ID))
+	require.NoError(t, db.Close())
+	db, err = New(cfg)
+	require.NoError(t, err)
+	meta, err := db.StatByPath("/copied/file")
+	require.NoError(t, err)
+	f, err := db.Open(meta.ID)
+	require.NoError(t, err)
+	defer f.Close()
+	got, err := io.ReadAll(f)
+	require.NoError(t, err)
+	require.Equal(t, want, string(got))
+}
+
 func TestDefaultOptions(t *testing.T) {
 	opts := (&Config{}).Options()
 	require.Equal(t, DefaultTimeout, opts.Timeout)

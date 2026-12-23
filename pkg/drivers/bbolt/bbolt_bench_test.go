@@ -118,3 +118,28 @@ func Benchmark_BoltVFS_Seek(b *testing.B) {
 		}
 	}
 }
+
+// 원본 생성과 복사본 삭제를 제외하고 대용량 파일 복사 비용을 측정한다.
+func BenchmarkBoltCopy100MB(b *testing.B) {
+	db := openBenchDB(b)
+	const size = 100 << 20
+	src, err := db.Create("/source", io.LimitReader(zeroReader{}, size))
+	require.NoError(b, err)
+	b.SetBytes(size)
+	b.ResetTimer()
+	for range b.N {
+		dest, err := db.Copy(src.ID, "/copy")
+		b.StopTimer()
+		require.NoError(b, err)
+		require.Equal(b, int64(size), dest.Size)
+		require.NoError(b, db.Delete(dest.ID))
+		b.StartTimer()
+	}
+}
+
+type zeroReader struct{}
+
+func (zeroReader) Read(p []byte) (int, error) {
+	clear(p)
+	return len(p), nil
+}

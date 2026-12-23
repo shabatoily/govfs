@@ -178,3 +178,23 @@ func TestReadReusesChunkBuffer(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "aabb", string(buf))
 }
+
+func TestDirectReadPreservesCachedChunk(t *testing.T) {
+	db, err := New(&Config{Path: t.TempDir()})
+	require.NoError(t, err)
+	defer db.Close()
+	content := strings.Repeat("a", int(ChunkSize)) + strings.Repeat("b", int(ChunkSize)) + "tail"
+	meta, err := db.Create("/range", strings.NewReader(content))
+	require.NoError(t, err)
+	f, err := db.Open(meta.ID)
+	require.NoError(t, err)
+	defer f.Close()
+	buf := make([]byte, len(content))
+	for _, r := range [][2]int{{0, 1}, {int(ChunkSize), len(content)}, {1, 3}, {0, len(content)}} {
+		_, err = f.Seek(int64(r[0]), io.SeekStart)
+		require.NoError(t, err)
+		n, err := io.ReadFull(f, buf[:r[1]-r[0]])
+		require.NoError(t, err)
+		require.Equal(t, content[r[0]:r[1]], string(buf[:n]))
+	}
+}

@@ -201,3 +201,28 @@ func TestRecoveryProcessExit(t *testing.T) {
 		})
 	}
 }
+
+func TestIndexRollbackAfterStaging(t *testing.T) {
+	dir := t.TempDir()
+	ls, err := New(&Config{Path: dir})
+	require.NoError(t, err)
+	defer ls.Close()
+	src, err := ls.Create("/src", strings.NewReader("src"))
+	require.NoError(t, err)
+	dst, err := ls.Create("/dst", strings.NewReader("dst"))
+	require.NoError(t, err)
+	// 두 파일의 이동을 준비한 뒤 마지막 rename에서 실패하도록 한다.
+	err = ls.transaction(func(_ *os.Root) ([]diskMove, error) {
+		return []diskMove{{"dst", transactionDir + "/old"}, {"src", "dst"}, {"missing", "other"}}, nil
+	}, func(changes *indexChanges) {
+		ls.transferMetadata(changes, src, dst.Path, false, &dst)
+	})
+	require.Error(t, err)
+	for _, m := range []vfs.Meta{src, dst} {
+		require.Equal(t, m, ls.idMap[m.ID])
+		require.Equal(t, m, ls.pathMap[m.Path])
+		data, err := os.ReadFile(filepath.Join(dir, m.Name))
+		require.NoError(t, err)
+		require.Equal(t, m.Name, string(data))
+	}
+}

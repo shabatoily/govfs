@@ -87,13 +87,17 @@ func New(cfg *Config) (*LocalStorage, error) {
 	return ls, nil
 }
 
-func (ls *LocalStorage) saveIndex() error {
-	idxFile := filepath.Join(ls.basePath, IndexFileName)
+func (ls *LocalStorage) marshalIndex() ([]byte, error) {
 	metas := make([]vfs.Meta, 0, len(ls.idMap))
 	for _, m := range ls.idMap {
 		metas = append(metas, m)
 	}
-	data, err := json.Marshal(metas)
+	return json.Marshal(metas)
+}
+
+func (ls *LocalStorage) saveIndex() error {
+	idxFile := filepath.Join(ls.basePath, IndexFileName)
+	data, err := ls.marshalIndex()
 	if err != nil {
 		return err
 	}
@@ -226,7 +230,7 @@ func (ls *LocalStorage) Create(value string, r io.Reader) (vfs.Meta, error) {
 		size, err := stageContent(root, r)
 		meta.Size = size
 		return []diskMove{{transactionDir + "/new", relative(p)}}, err
-	}, func() { ls.idMap[meta.ID] = meta; ls.pathMap[p] = meta })
+	}, ls.setEntry(&meta))
 	return meta, err
 }
 
@@ -249,7 +253,7 @@ func (ls *LocalStorage) Write(id uuid.UUID, r io.Reader) (vfs.Meta, error) {
 		meta.Size = size
 		meta.Modified = time.Now()
 		return []diskMove{{relative(meta.Path), transactionDir + "/old"}, {transactionDir + "/new", relative(meta.Path)}}, err
-	}, func() { ls.idMap[id] = meta; ls.pathMap[meta.Path] = meta })
+	}, ls.setEntry(&meta))
 	return meta, err
 }
 
@@ -265,7 +269,7 @@ func (ls *LocalStorage) WriteComments(id uuid.UUID, comment string) (vfs.Meta, e
 		return vfs.Meta{}, vfs.ErrNotFound
 	}
 	meta.Comments = comment
-	err := ls.transaction(emptyStage, func() { ls.idMap[id] = meta; ls.pathMap[meta.Path] = meta })
+	err := ls.transaction(emptyStage, ls.setEntry(&meta))
 	return meta, err
 }
 
@@ -282,11 +286,10 @@ func (ls *LocalStorage) Delete(id uuid.UUID) error {
 	}
 	return ls.transaction(func(_ *os.Root) ([]diskMove, error) {
 		return []diskMove{{relative(meta.Path), transactionDir + "/old"}}, nil
-	}, func() {
+	}, func(changes *indexChanges) {
 		for uid, m := range ls.idMap {
 			if uid == id || (meta.IsDir && strings.HasPrefix(m.Path, meta.Path)) {
-				delete(ls.idMap, uid)
-				delete(ls.pathMap, m.Path)
+				changes.remove = append(changes.remove, m)
 			}
 		}
 	})
@@ -318,7 +321,7 @@ func (ls *LocalStorage) Mkdir(value string) (vfs.Meta, error) {
 		}
 		err := root.Mkdir(transactionDir+"/new", vfs.DefaultDirMode)
 		return []diskMove{{transactionDir + "/new", relative(p)}}, err
-	}, func() { ls.idMap[meta.ID] = meta; ls.pathMap[p] = meta })
+	}, ls.setEntry(&meta))
 	return meta, err
 }
 
@@ -440,41 +443,35 @@ func (ls *LocalStorage) transfer(id uuid.UUID, dst string, replaceID []uuid.UUID
 			return nil, err
 		}
 		return append(moves, diskMove{source, relative(dst)}), nil
-	}, func() { result = ls.transferMetadata(src, dst, copyItem, targetMeta) })
+	}, func(changes *indexChanges) { result = ls.transferMetadata(changes, src, dst, copyItem, targetMeta) })
 	return result, err
 }
 
 // transferMetadata는 transfer가 잠금을 보유한 상태에서 전송 결과를 인덱스에 반영합니다.
-func (ls *LocalStorage) transferMetadata(src vfs.Meta, dst string, copyItem bool, target *vfs.Meta) vfs.Meta {
-	// 실제 파일 전송이 성공한 뒤에만 인덱스를 변경합니다.
-	var items []vfs.Meta
-	for _, meta := range ls.idMap {
-		if meta.ID == src.ID || (src.IsDir && strings.HasPrefix(meta.Path, src.Path)) {
-			items = append(items, meta)
-		}
-	}
+func (ls *LocalStorage) transferMetadata(changes *indexChanges, src vfs.Meta, dst string, copyItem bool, target *vfs.Meta) vfs.Meta {
 	if target != nil {
 		for uid, meta := range ls.idMap {
 			if uid == target.ID || (target.IsDir && strings.HasPrefix(meta.Path, target.Path)) {
-				delete(ls.idMap, uid)
-				delete(ls.pathMap, meta.Path)
+				changes.remove = append(changes.remove, meta)
 			}
 		}
 	}
 	var result vfs.Meta
-	for _, meta := range items {
+	for _, meta := range ls.idMap {
+		if meta.ID != src.ID && (!src.IsDir || !strings.HasPrefix(meta.Path, src.Path)) {
+			continue
+		}
 		originalID := meta.ID
 		if copyItem {
 			meta.ID = uuid.NewV4()
 		} else {
-			delete(ls.pathMap, meta.Path)
+			changes.remove = append(changes.remove, meta)
 		}
 		meta.Path = dst + strings.TrimPrefix(meta.Path, src.Path)
 		meta.Name = filepath.Base(strings.TrimSuffix(meta.Path, "/"))
 		meta.Extension = strings.TrimPrefix(filepath.Ext(meta.Name), ".")
 		meta.Modified = time.Now()
-		ls.idMap[meta.ID] = meta
-		ls.pathMap[meta.Path] = meta
+		changes.put = append(changes.put, meta)
 		if originalID == src.ID {
 			result = meta
 		}
@@ -551,11 +548,7 @@ func (ls *LocalStorage) Backup(w io.Writer, _ uint64) (size uint64, err error) {
 	}()
 
 	// 1. Snapshot Metadata
-	metas := make([]vfs.Meta, 0, len(ls.idMap))
-	for _, m := range ls.idMap {
-		metas = append(metas, m)
-	}
-	indexData, err := json.Marshal(metas)
+	indexData, err := ls.marshalIndex()
 	if err != nil {
 		return 0, err
 	}
@@ -683,7 +676,7 @@ func (ls *LocalStorage) Load(r io.Reader, _ int) error {
 			}
 		}
 		return moves, nil
-	}, func() { ls.idMap, ls.pathMap = restored.idMap, restored.pathMap })
+	}, func(*indexChanges) { ls.idMap, ls.pathMap = restored.idMap, restored.pathMap })
 }
 
 // validateRestoredFiles는 인덱스의 파일이 실제로 복원됐는지 확인합니다.

@@ -1,7 +1,6 @@
 package bbolt
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -142,7 +141,6 @@ func copyEntry(tx *bolt.Tx, e *entry) error {
 	if err != nil {
 		return err
 	}
-	return source.ForEach(func(k, v []byte) error {
-		return target.Put(k, bytes.Clone(v))
-	})
+	// 같은 트랜잭션에서 원본 버킷을 변경하지 않으므로 값은 커밋까지 유효하다.
+	return source.ForEach(target.Put)
 }

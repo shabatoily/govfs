@@ -1245,6 +1245,7 @@ func (br *blobReader) readLocked(p []byte) (n int, err error) {
 
 		// 캐시된 청크가 없거나 인덱스가 다르면 로드
 		if br.cachedChunk == nil || br.cachedChunkIdx != chunkIdx {
+			direct := 0
 			err := br.vfs.db.View(func(txn *badger.Txn) error {
 				key := makeChunkKey(br.id, chunkIdx)
 				item, err := txn.Get(key)
@@ -1252,12 +1253,22 @@ func (br *blobReader) readLocked(p []byte) (n int, err error) {
 					return err
 				}
 				return item.Value(func(val []byte) error {
+					// 청크 끝까지 읽는 경우 트랜잭션 안에서 호출자 버퍼로 바로 복사한다.
+					if chunkOffset < len(val) && len(val)-chunkOffset <= int(toRead)-read {
+						direct = copy(p[read:], val[chunkOffset:])
+						return nil
+					}
 					br.cachedChunk = append(br.cachedChunk[:0], val...)
 					return nil
 				})
 			})
 			if err != nil {
 				return read, err
+			}
+			if direct > 0 {
+				read += direct
+				br.offset += int64(direct)
+				continue
 			}
 			br.cachedChunkIdx = chunkIdx
 		}
