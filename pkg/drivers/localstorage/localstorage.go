@@ -3,6 +3,8 @@ package localstorage
 
 import (
 	"archive/tar"
+	"bufio"
+	"bytes"
 	"compress/gzip"
 	"encoding/json"
 	"errors"
@@ -87,20 +89,36 @@ func New(cfg *Config) (*LocalStorage, error) {
 	return ls, nil
 }
 
-func (ls *LocalStorage) marshalIndex() ([]byte, error) {
-	metas := make([]vfs.Meta, 0, len(ls.idMap))
-	for _, m := range ls.idMap {
-		metas = append(metas, m)
+// 기존 JSON 배열 형식을 유지하면서 전체 메타데이터 슬라이스와 직렬화 사본을 만들지 않는다.
+func (ls *LocalStorage) encodeIndex(w io.Writer) error {
+	const maxBuffer = 64 << 10
+	const bytesPerEntry = 128
+	buf := bufio.NewWriterSize(w, min(maxBuffer, (len(ls.idMap)+1)*bytesPerEntry))
+	enc := json.NewEncoder(buf)
+	if err := buf.WriteByte('['); err != nil {
+		return err
 	}
-	return json.Marshal(metas)
+	first := true
+	var m vfs.Meta
+	for _, m = range ls.idMap {
+		if !first {
+			if err := buf.WriteByte(','); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := enc.Encode(&m); err != nil {
+			return err
+		}
+	}
+	if err := buf.WriteByte(']'); err != nil {
+		return err
+	}
+	return buf.Flush()
 }
 
 func (ls *LocalStorage) saveIndex() error {
 	idxFile := filepath.Join(ls.basePath, IndexFileName)
-	data, err := ls.marshalIndex()
-	if err != nil {
-		return err
-	}
 	// 완전히 저장한 파일만 교체하여 쓰기 실패 시 기존 인덱스를 보존합니다.
 	tmp, err := os.CreateTemp(ls.basePath, ".vfs_index-*")
 	if err != nil {
@@ -110,7 +128,7 @@ func (ls *LocalStorage) saveIndex() error {
 	if err := tmp.Chmod(vfs.DefaultFileMode); err != nil {
 		return errors.Join(err, tmp.Close())
 	}
-	_, writeErr := tmp.Write(data)
+	writeErr := ls.encodeIndex(tmp)
 	if err := errors.Join(writeErr, tmp.Sync(), tmp.Close()); err != nil {
 		return err
 	}
@@ -145,11 +163,10 @@ func (ls *LocalStorage) List(path string) ([]vfs.Meta, error) {
 		return nil, err
 	}
 
-	// ponytail: 전체 메타데이터를 순회합니다. 조회가 병목이 되면 부모 경로별 인덱스를 추가합니다.
 	var list []vfs.Meta
-	for _, m := range ls.pathMap {
-		parent := getParentPath(m.Path)
-		if parent == path {
+	for key, m := range ls.pathMap {
+		rest, ok := strings.CutPrefix(key, path)
+		if ok && rest != "" && !strings.Contains(strings.TrimSuffix(rest, "/"), "/") {
 			list = append(list, m)
 		}
 	}
@@ -548,8 +565,8 @@ func (ls *LocalStorage) Backup(w io.Writer, _ uint64) (size uint64, err error) {
 	}()
 
 	// 1. Snapshot Metadata
-	indexData, err := ls.marshalIndex()
-	if err != nil {
+	var indexData bytes.Buffer
+	if err := ls.encodeIndex(&indexData); err != nil {
 		return 0, err
 	}
 
@@ -557,12 +574,12 @@ func (ls *LocalStorage) Backup(w io.Writer, _ uint64) (size uint64, err error) {
 	hdr := &tar.Header{
 		Name: IndexFileName,
 		Mode: 0o644,
-		Size: int64(len(indexData)),
+		Size: int64(indexData.Len()),
 	}
 	if err := tw.WriteHeader(hdr); err != nil {
 		return 0, err
 	}
-	if _, err := tw.Write(indexData); err != nil {
+	if _, err := tw.Write(indexData.Bytes()); err != nil {
 		return 0, err
 	}
 

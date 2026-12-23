@@ -2,11 +2,14 @@ package badger
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
 	"testing"
+	"uuid"
 
+	govfs "github.com/shabatoily/govfs"
 	"github.com/stretchr/testify/require"
 )
 
@@ -156,5 +159,38 @@ func BenchmarkBadgerFullChunk(b *testing.B) {
 		if err := f.Close(); err != nil {
 			b.Fatal(err)
 		}
+	}
+}
+
+// 전체 항목 수를 고정하고 루트의 직계 자식 수만 바꾼다.
+func BenchmarkBadgerList(b *testing.B) {
+	for _, direct := range []int{10, 10_000} {
+		b.Run(fmt.Sprint(direct), func(b *testing.B) {
+			db, cleanup := openBenchDB(b)
+			b.Cleanup(cleanup)
+			wb := db.db.NewWriteBatch()
+			defer wb.Cancel()
+			for i := range 10_000 {
+				name := fmt.Sprint(i)
+				m := govfs.Meta{ID: uuid.NewV4(), Name: name, Path: "/" + name}
+				if i == 0 {
+					m.Path = "/0/"
+					m.IsDir = true
+				} else if i >= direct {
+					m.Path = "/0/" + name
+				}
+				v, err := json.Marshal(internalMeta{Meta: m})
+				require.NoError(b, err)
+				require.NoError(b, wb.Set(makeKey(prefixMeta, []byte(m.Path)), v))
+			}
+			require.NoError(b, wb.Flush())
+			b.ResetTimer()
+			for range b.N {
+				items, err := db.List("/")
+				if err != nil || len(items) != direct {
+					b.Fatalf("List: %d entries, %v", len(items), err)
+				}
+			}
+		})
 	}
 }

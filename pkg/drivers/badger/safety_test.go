@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/dgraph-io/badger/v4"
@@ -197,4 +198,37 @@ func TestDirectReadPreservesCachedChunk(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, content[r[0]:r[1]], string(buf[:n]))
 	}
+}
+
+func TestWriteAcrossChunkBoundary(t *testing.T) {
+	dir := t.TempDir()
+	db, err := New(&Config{Path: dir})
+	require.NoError(t, err)
+	meta, err := db.Create("/file", strings.NewReader("original"))
+	require.NoError(t, err)
+	for _, prefix := range []string{"short", strings.Repeat("x", int(ChunkSize))} {
+		_, err = db.Write(meta.ID, io.MultiReader(strings.NewReader(prefix), iotest.ErrReader(io.ErrUnexpectedEOF)))
+		require.ErrorIs(t, err, io.ErrUnexpectedEOF)
+	}
+	original, err := db.Open(meta.ID)
+	require.NoError(t, err)
+	data, err := io.ReadAll(original)
+	require.NoError(t, err)
+	require.NoError(t, original.Close())
+	require.Equal(t, "original", string(data))
+	for _, size := range []int{0, int(ChunkSize) - 1, int(ChunkSize), int(ChunkSize) + 1, 17} {
+		want := strings.Repeat("abcdefg", size/7+1)[:size]
+		_, err = db.Write(meta.ID, strings.NewReader(want))
+		require.NoError(t, err)
+		require.NoError(t, db.Close())
+		db, err = New(&Config{Path: dir})
+		require.NoError(t, err)
+		f, err := db.Open(meta.ID)
+		require.NoError(t, err)
+		got, err := io.ReadAll(f)
+		require.NoError(t, err)
+		require.NoError(t, f.Close())
+		require.Equal(t, want, string(got))
+	}
+	require.NoError(t, db.Close())
 }

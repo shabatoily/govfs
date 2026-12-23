@@ -334,17 +334,25 @@ func (fs *BoltVFS) List(p string) ([]vfs.Meta, error) {
 		if err != nil {
 			return err
 		}
-		return scan(tx, dir.Path, func(key, value []byte) error {
-			if bytes.ContainsRune(key[len(dir.Path):], '/') {
-				return nil
+		c := tx.Bucket(metaBucket).Cursor()
+		prefix := []byte(dir.Path)
+		var e entry
+		for k, value := c.Seek(prefix); k != nil && bytes.HasPrefix(k, prefix); {
+			if slash := bytes.IndexByte(k[len(prefix):], '/'); slash >= 0 {
+				// 디렉터리 키와 하위 키 사이에 이름이 비슷한 형제 키가 올 수 있다.
+				next := bytes.Clone(k[:len(prefix)+slash+1])
+				next[len(next)-1]++
+				k, value = c.Seek(next)
+				continue
 			}
-			var e entry
+			e = entry{}
 			if err := json.Unmarshal(value, &e); err != nil {
 				return err
 			}
 			items = append(items, e.Meta)
-			return nil
-		})
+			k, value = c.Next()
+		}
+		return nil
 	})
 	if err != nil {
 		return nil, err

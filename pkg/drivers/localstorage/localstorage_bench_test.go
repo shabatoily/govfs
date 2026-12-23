@@ -152,3 +152,32 @@ func BenchmarkLocalIndexCreate(b *testing.B) {
 		})
 	}
 }
+
+// 전체 항목 수를 고정하고 루트의 직계 자식 수만 바꾼다.
+func BenchmarkLocalList(b *testing.B) {
+	for _, direct := range []int{10, 10_000} {
+		b.Run(fmt.Sprint(direct), func(b *testing.B) {
+			db, cleanup := openBenchLS(b)
+			b.Cleanup(cleanup)
+			for i := range 10_000 {
+				name := fmt.Sprint(i)
+				m := vfs.Meta{ID: uuid.NewV4(), Name: name, Path: "/" + name}
+				if i == 0 {
+					m.Path = "/0/"
+					m.IsDir = true
+				} else if i >= direct {
+					m.Path = "/0/" + name
+				}
+				db.idMap[m.ID], db.pathMap[m.Path] = m, m
+			}
+
+			b.ResetTimer()
+			for range b.N {
+				items, err := db.List("/")
+				if err != nil || len(items) != direct {
+					b.Fatalf("List: %d entries, %v", len(items), err)
+				}
+			}
+		})
+	}
+}

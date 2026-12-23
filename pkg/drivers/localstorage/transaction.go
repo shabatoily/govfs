@@ -232,11 +232,11 @@ func (ls *LocalStorage) transaction(stage func(*os.Root) ([]diskMove, error), up
 	}
 	update(&changes)
 	ls.applyIndex(changes.remove, changes.put)
-	data, err := ls.marshalIndex()
+	index, err := root.OpenFile(transactionDir+"/index", os.O_CREATE|os.O_EXCL|os.O_WRONLY, vfs.DefaultFileMode)
 	if err != nil {
 		return err
 	}
-	if err := writeSynced(root, transactionDir+"/index", data); err != nil {
+	if err := errors.Join(ls.encodeIndex(index), index.Sync(), index.Close()); err != nil {
 		return err
 	}
 	journal, err := json.Marshal(moves)

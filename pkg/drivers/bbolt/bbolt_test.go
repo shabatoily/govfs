@@ -10,6 +10,7 @@ import (
 
 	vfs "github.com/shabatoily/govfs"
 	"github.com/stretchr/testify/require"
+	berrors "go.etcd.io/bbolt/errors"
 )
 
 func TestPersistenceAndRestore(t *testing.T) {
@@ -169,4 +170,37 @@ func TestBufferedSeekAndGrowth(t *testing.T) {
 	tail, err := io.ReadAll(f)
 	require.NoError(t, err)
 	require.Equal(t, data[chunkSize-1:chunkSize+1], tail)
+}
+
+// 복사 중 DB 확장에 실패해도 교체 대상과 원본이 모두 남아야 한다.
+func TestCopyGrowthFailureRollsBack(t *testing.T) {
+	cfg := &Config{Path: filepath.Join(t.TempDir(), "limited.db")}
+	db, err := New(cfg)
+	require.NoError(t, err)
+	want := strings.Repeat("data", chunkSize)
+	src, err := db.Create("/source", strings.NewReader(want))
+	require.NoError(t, err)
+	dst, err := db.Create("/target", strings.NewReader("old"))
+	require.NoError(t, err)
+	db.db.MaxSize = chunkSize
+	_, err = db.Copy(src.ID, dst.Path, dst.ID)
+	require.ErrorIs(t, err, berrors.ErrMaxSizeReached)
+	require.NoError(t, db.Close())
+	db, err = New(cfg)
+	require.NoError(t, err)
+	defer db.Close()
+	for _, item := range []struct {
+		meta    vfs.Meta
+		content string
+	}{{src, want}, {dst, "old"}} {
+		current, err := db.StatByPath(item.meta.Path)
+		require.NoError(t, err)
+		require.Equal(t, item.meta.ID, current.ID)
+		f, err := db.Open(current.ID)
+		require.NoError(t, err)
+		got, err := io.ReadAll(f)
+		require.NoError(t, err)
+		require.NoError(t, f.Close())
+		require.Equal(t, item.content, string(got))
+	}
 }

@@ -218,11 +218,19 @@ func (bvfs *BadgerVFS) List(path string) ([]vfs.Meta, error) {
 		it := txn.NewIterator(opts)
 		defer it.Close()
 
-		for it.Seek(metaKey); it.ValidForPrefix(metaKey); it.Next() {
+		for it.Seek(metaKey); it.ValidForPrefix(metaKey); {
 			item := it.Item()
-			subpath := string(item.Key()[len(metaKey):])
-			// 디렉터리 자신과 손자 이하의 항목을 제외합니다.
-			if subpath == "" || strings.Contains(strings.TrimSuffix(subpath, "/"), "/") {
+			key := item.Key()
+			subpath := key[len(metaKey):]
+			if len(subpath) == 0 {
+				it.Next()
+				continue
+			}
+			if slash := bytes.IndexByte(subpath, '/'); slash >= 0 && slash < len(subpath)-1 {
+				// 하위 경로의 '/' 다음 바이트인 '0'부터 탐색한다.
+				next := bytes.Clone(key[:len(metaKey)+slash+1])
+				next[len(next)-1]++
+				it.Seek(next)
 				continue
 			}
 
@@ -231,6 +239,7 @@ func (bvfs *BadgerVFS) List(path string) ([]vfs.Meta, error) {
 				return err
 			}
 			list = append(list, im.Meta)
+			it.Next()
 		}
 		return nil
 	})
@@ -310,15 +319,8 @@ func (bvfs *BadgerVFS) Create(path string, r io.Reader) (vfs.Meta, error) {
 
 	internalIDBytes := internalID[:]
 
-	// 1. Write chunks first (to avoid holding lock on meta or parent)
-	size, err := bvfs.writeChunks(internalIDBytes, r)
-	if err != nil {
-		_ = bvfs.deleteChunks(internalIDBytes) // Clean up orphan chunks on failure
-		return vfs.Meta{}, err
-	}
-
 	var meta vfs.Meta
-	err = bvfs.db.Update(func(txn *badger.Txn) error {
+	err := bvfs.writeChunks(internalIDBytes, r, func(txn *badger.Txn, size int64) error {
 		parentDir := getParentPath(path)
 		if parentDir != vfs.Root {
 			parentMeta, internalErr := findByPath(txn, parentDir)
@@ -389,15 +391,7 @@ func (bvfs *BadgerVFS) Write(id uuid.UUID, r io.Reader) (vfs.Meta, error) {
 	newInternalID := uuid.NewV4()
 	newInternalIDBytes := newInternalID[:]
 
-	// 2. Write New Chunks (Stream)
-	size, err := bvfs.writeChunks(newInternalIDBytes, r)
-	if err != nil {
-		_ = bvfs.deleteChunks(newInternalIDBytes) // Cleanup on failure
-		return vfs.Meta{}, err
-	}
-
-	// 3. Atomic Swap (Transaction)
-	err = bvfs.db.Update(func(txn *badger.Txn) error {
+	err := bvfs.writeChunks(newInternalIDBytes, r, func(txn *badger.Txn, size int64) error {
 		indexKey := makeKey(prefixIndex, idBytes)
 		item, getErr := txn.Get(indexKey)
 		if getErr != nil {
@@ -464,49 +458,68 @@ func (bvfs *BadgerVFS) Write(id uuid.UUID, r io.Reader) (vfs.Meta, error) {
 	return im.Meta, nil
 }
 
-func (bvfs *BadgerVFS) writeChunks(id []byte, r io.Reader) (int64, error) {
-	var size int64
-	var seq uint32
-
+// 작은 파일은 기존 청크 키를 메타데이터와 같은 트랜잭션에 저장한다.
+// 복사는 상위 트랜잭션이 메타데이터를 관리하므로 청크만 별도 배치에 쓴다.
+func (bvfs *BadgerVFS) writeChunks(id []byte, r io.Reader, commit func(*badger.Txn, int64) error) error {
 	bufPtr := bufPool.Get().(*[]byte)
 	defer bufPool.Put(bufPtr)
 	buf := *bufPtr
 
+	n, err := readChunk(r, buf)
+	if err != nil {
+		return err
+	}
+	if n < len(buf) && commit != nil {
+		return bvfs.db.Update(func(txn *badger.Txn) error {
+			if n > 0 {
+				if err := txn.Set(makeChunkKey(id, 0), bytes.Clone(buf[:n])); err != nil {
+					return err
+				}
+			}
+			return commit(txn, int64(n))
+		})
+	}
+
 	wb := bvfs.db.NewWriteBatch()
 	defer wb.Cancel()
+	var size int64
+	for seq := uint32(0); n > 0; seq++ {
+		// 배치가 완료되기 전에 다음 청크가 버퍼를 덮어쓴다.
+		if err := wb.Set(makeChunkKey(id, seq), bytes.Clone(buf[:n])); err != nil {
+			return err
+		}
+		size += int64(n)
+		if n < len(buf) {
+			break
+		}
+		n, err = readChunk(r, buf)
+		if err != nil {
+			return err
+		}
+	}
+	if err := wb.Flush(); err != nil {
+		return err
+	}
+	if commit == nil {
+		return nil
+	}
+	return bvfs.db.Update(func(txn *badger.Txn) error { return commit(txn, size) })
+}
 
-	for {
-		n, err := io.ReadFull(r, buf)
-		if n > 0 {
-			// Create a copy of the key to ensure it's not modified by subsequent iterations
-			// before Badger processes it. usage of the same buffer for key caused issues.
-			// makeChunkKey allocates a new byte slice for every chunk, ensuring safety.
-			currentKey := makeChunkKey(id, seq)
-
-			// Create a copy of the value buffer. Although WriteBatch.Set is supposed to copy,
-			// explicit copying guarantees safety against buffer reuse in the loop.
-			valCopy := make([]byte, n)
-			copy(valCopy, buf[:n])
-
-			if setErr := wb.Set(currentKey, valCopy); setErr != nil {
-				return size, setErr
-			}
-			size += int64(n)
-			seq++
+// 입력이 직접 반환한 ErrUnexpectedEOF를 정상적인 마지막 청크와 구분한다.
+func readChunk(r io.Reader, buf []byte) (int, error) {
+	n := 0
+	for n < len(buf) {
+		k, err := r.Read(buf[n:])
+		n += k
+		if err == io.EOF {
+			break
 		}
 		if err != nil {
-			if err == io.EOF || err == io.ErrUnexpectedEOF {
-				break
-			}
-			return size, err
+			return n, err
 		}
 	}
-
-	if err := wb.Flush(); err != nil {
-		return size, err
-	}
-
-	return size, nil
+	return n, nil
 }
 
 func (bvfs *BadgerVFS) deleteChunks(id []byte) error {
@@ -865,7 +878,7 @@ func (bvfs *BadgerVFS) Copy(id uuid.UUID, dst string, replaceID ...uuid.UUID) (v
 			if !copied.IsDir {
 				chunks = append(chunks, copied.InternalID)
 				reader := &blobReader{vfs: bvfs, id: original.InternalID[:], size: original.Size}
-				if _, err := bvfs.writeChunks(copied.InternalID[:], lockedBlobReader{reader}); err != nil {
+				if err := bvfs.writeChunks(copied.InternalID[:], lockedBlobReader{reader}, nil); err != nil {
 					return err
 				}
 			}
