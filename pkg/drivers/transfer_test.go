@@ -18,21 +18,7 @@ import (
 func TestTransfers(t *testing.T) {
 	for _, driver := range []string{"badger", "bbolt", "localstorage"} {
 		t.Run(driver, func(t *testing.T) {
-			var fs vfs.VFS
-			var err error
-			switch driver {
-			case "badger":
-				fs, err = badger.New(&badger.Config{InMemory: true})
-			case "bbolt":
-				fs, err = drivers.New(&drivers.Config{
-					Type:  drivers.DriverTypeBBolt,
-					BBolt: bbolt.Config{Path: filepath.Join(t.TempDir(), "drive.db")},
-				})
-			default:
-				fs, err = localstorage.New(&localstorage.Config{Path: t.TempDir()})
-			}
-			require.NoError(t, err)
-			t.Cleanup(func() { require.NoError(t, fs.Close()) })
+			fs := testDrive(t, driver)
 			source, err := fs.Mkdir("/source")
 			require.NoError(t, err)
 			_, err = fs.Mkdir("/source/nested")
@@ -102,4 +88,48 @@ func readContents(t *testing.T, fs vfs.VFS, id uuid.UUID) {
 	data, err := io.ReadAll(file)
 	require.NoError(t, err)
 	require.Equal(t, "source contents", string(data))
+}
+
+func testDrive(t *testing.T, driver string) vfs.VFS {
+	t.Helper()
+	var fs vfs.VFS
+	var err error
+	switch driver {
+	case "badger":
+		fs, err = badger.New(&badger.Config{InMemory: true})
+	case "bbolt":
+		fs, err = drivers.New(&drivers.Config{
+			Type:  drivers.DriverTypeBBolt,
+			BBolt: bbolt.Config{Path: filepath.Join(t.TempDir(), "drive.db")},
+		})
+	default:
+		fs, err = localstorage.New(&localstorage.Config{Path: t.TempDir()})
+	}
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, fs.Close()) })
+
+	return fs
+}
+
+func TestListSkipsOnlyDescendants(t *testing.T) {
+	for _, driver := range []string{"badger", "bbolt", "localstorage"} {
+		t.Run(driver, func(t *testing.T) {
+			db := testDrive(t, driver)
+			for _, dir := range []string{"/root", "/root/a", "/root/a/deeper"} {
+				_, err := db.Mkdir(dir)
+				require.NoError(t, err)
+			}
+			for _, path := range []string{"/root/a-", "/root/a.", "/root/a/child", "/root/a/deeper/child", "/root/a0", "/root/한글", "/root2"} {
+				_, err := db.Create(path, strings.NewReader("data"))
+				require.NoError(t, err)
+			}
+			items, err := db.List("/root")
+			require.NoError(t, err)
+			var names []string
+			for _, item := range items {
+				names = append(names, item.Name)
+			}
+			require.ElementsMatch(t, []string{"a", "a-", "a.", "a0", "한글"}, names)
+		})
+	}
 }

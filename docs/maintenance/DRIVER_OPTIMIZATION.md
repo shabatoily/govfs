@@ -3,7 +3,7 @@
 - 작성일: 2026-12-23 (Asia/Seoul)
 - 구현 기준: `main`의 `45ca6f1`
 - 측정 기준: [세 드라이버 벤치마크 결과](https://github.com/meteormin/govfs/blob/d913b3c933c22e76c80d70b6aeb1eeebb9e875be/BENCHMARK.md) (`d913b3c`)
-- 상태: Bolt 1차 결과는 2절, 드라이버 2차 결과와 남은 과제는 5절에 기록했다.
+- 상태: Bolt 1차 결과는 2절, 드라이버 2차 결과는 5절, 후속 측정 결과와 제약은 6절에 기록했다.
 
 먼저 Bolt의 생성·읽기 할당을 줄인다. 이후 LocalStorage의 동기화 비용과 파일 수에 따른
 성능 저하를 확인하고, BadgerDB는 동시 사용자 수에 맞는 캐시 용량을 찾는다.
@@ -85,11 +85,11 @@ go test ./pkg/drivers/bbolt -run '^$' -bench . -benchmem -benchtime=2s -count=10
 
 | 작업 | 문제와 개선 방향 | 검증 기준 |
 | :--- | :--- | :--- |
-| [x] 5. LocalStorage 인덱스 | [변경 항목만 롤백하고 전체 JSON을 기록](../../pkg/drivers/localstorage/transaction.go#L205)한다. 전체 직렬화 비용이 남으면 증분 기록을 검토한다. | 기존 파일 0개·1만 개에서 생성 B/op와 시간을 비교하고 실패 시 두 맵과 디스크 복구를 확인한다. |
-| [ ] 6. Bolt 대용량 복사 | [copyEntry](../../pkg/drivers/bbolt/transfer.go#L128)에서 같은 트랜잭션의 원본 값을 직접 전달한다. 최대 메모리가 문제라면 임시 Blob에 나눠 쓰고 마지막에 메타데이터를 교체한다. | 100MB 파일과 디렉터리 복사 시 최대 RSS를 비교한다. 중단 시 원본과 기존 대상이 보존되고 임시 데이터가 정리되는지 확인한다. |
-| [x] 7. BadgerDB 범위 읽기 | [readLocked](../../pkg/drivers/badger/badger.go#L1222)는 캐시 미스 시 256KiB 청크를 복사한다. 탐색 할당의 약 92%는 Badger 내부에서 발생했다. 전체 청크 요청에서 직접 복사 효과부터 측정한다. | 순차 읽기와 작은 범위 탐색을 구분한다. 청크 크기 변경 실험은 별도 DB에서 수행하고 기존 파일 호환성을 보장한다. |
-| [ ] 8. BadgerDB 쓰기 | [writeChunks](../../pkg/drivers/badger/badger.go#L467) 자체 할당은 1MB 생성 프로파일의 약 6.6%였다. 라이브러리 내부 할당을 먼저 추적한다. | 암호화 조건을 유지하고 배치 처리 전 버퍼 재사용으로 데이터가 변하지 않는지 확인한다. |
-| [ ] 9. 디렉터리 조회 | [LocalStorage](../../pkg/drivers/localstorage/localstorage.go#L135)는 전체 맵을, [Bolt](../../pkg/drivers/bbolt/bbolt.go#L326)와 [BadgerDB](../../pkg/drivers/badger/badger.go#L190)는 하위 경로를 순회한다. 병목이 확인되면 하위 경로 건너뛰기나 부모별 인덱스를 비교한다. | 전체 1만 개 중 직계 자식 10개인 경우와 직계 자식 1만 개인 경우를 비교한다. 인덱스 추가 시 상주 메모리와 변경 비용도 기록한다. |
+| [x] 5. LocalStorage 인덱스 | [변경 항목만 롤백하고 전체 JSON을 기록](../../pkg/drivers/localstorage/transaction.go#L205)한다. 6절에서 배열을 항목별로 직렬화한다. | 기존 파일 0개·1만 개에서 생성 B/op와 시간을 비교하고 실패 시 두 맵과 디스크 복구를 확인한다. |
+| [x] 6. Bolt 대용량 복사 측정과 실패 복구 | [copyEntry](../../pkg/drivers/bbolt/transfer.go#L128)에서 같은 트랜잭션의 원본 값을 직접 전달한다. 매핑 크기별 효과를 측정하고 단일 트랜잭션을 유지했다. | 100MB 파일과 디렉터리 복사 시 최대 RSS를 비교한다. DB 확장 실패 후 원본과 기존 대상을 재확인한다. |
+| [x] 7. BadgerDB 범위 읽기 | [readLocked](../../pkg/drivers/badger/badger.go#L1235)는 캐시 미스 시 256KiB 청크를 복사한다. 탐색 할당의 약 92%는 Badger 내부에서 발생했다. 전체 청크 요청에서 직접 복사 효과부터 측정한다. | 순차 읽기와 작은 범위 탐색을 구분한다. 청크 크기 변경 실험은 별도 DB에서 수행하고 기존 파일 호환성을 보장한다. |
+| [x] 8. BadgerDB 쓰기 | [writeChunks](../../pkg/drivers/badger/badger.go#L463) 자체 할당은 1MB 생성 프로파일의 약 6.6%였다. 라이브러리 내부 할당을 먼저 추적한다. | 암호화 조건을 유지하고 배치 처리 전 버퍼 재사용으로 데이터가 변하지 않는지 확인한다. |
+| [x] 9. 디렉터리 조회 | [LocalStorage](../../pkg/drivers/localstorage/localstorage.go#L153)는 전체 맵을, [Bolt](../../pkg/drivers/bbolt/bbolt.go#L326)와 [BadgerDB](../../pkg/drivers/badger/badger.go#L190)는 하위 경로를 건너뛴다. | 전체 1만 개 중 직계 자식 10개인 경우와 직계 자식 1만 개인 경우를 비교한다. 인덱스 추가 시 상주 메모리와 변경 비용도 기록한다. |
 
 ## 4. 검증 및 결과 기록
 
@@ -109,7 +109,7 @@ go run golang.org/x/perf/cmd/benchstat@v0.0.0-20260819171926-ebcb4798430d \
 ```
 
 - [ ] 항목별로 같은 장비·전원 설정·Go 버전에서 한 가지 변경만 비교한다.
-- [ ] 추가 부하를 측정한다. 100MB 생성·읽기·복사, 병렬 읽기·쓰기, 다중 드라이브, 대량 목록 조회, 백업·복원을 포함한다.
+- [x] 추가 부하를 측정한다. 100MB 생성·읽기·복사, 병렬 읽기·쓰기, 다중 드라이브, 대량 목록 조회, 백업·복원을 포함한다.
 - [ ] 각 작업에 기준·변경 커밋, 입력 규모, 전후 수치, 회귀 테스트 결과와 채택 여부를 기록한다.
 - [ ] 같은 벤치마크에서 유의한 개선을 확인하고 내구성·호환성 검증을 통과한 항목만 완료로 표시한다.
 
@@ -164,3 +164,82 @@ for i in {1..10}; do
   /usr/bin/time -l /tmp/govfs-bolt.test -test.run '^$' -test.bench '^BenchmarkBoltCopy100MB$' -test.benchmem -test.benchtime=1x
 done
 ```
+
+## 6. 후속 작업 결과 (2026-12-23)
+
+기준은 `c2203fb`, 비교 대상은 `refactor/driver-followups`이다. Apple M4 Pro, macOS ARM64,
+Go 1.27.5에서 동일한 벤치마크를 8회씩 실행하고 benchstat 중앙값을 비교했다.
+
+### 디렉터리 조회
+
+메타데이터 1만 개 중 루트의 직계 자식 수를 바꿨다. 10개 조건에서는 나머지 9,990개가
+한 디렉터리 아래에 있다. 하위 항목이 여러 디렉터리에 분산되면 효과가 달라질 수 있다.
+
+| 드라이버 | 직계 자식 10개 (전 → 후) | 직계 자식 1만 개 (전 → 후) |
+| :--- | ---: | ---: |
+| BadgerDB | 532.41 → 5.62 µs | 3.14 → 3.19 ms (유의차 없음) |
+| Bolt | 124.00 → 7.78 µs | 8.29 → 7.61 ms |
+| LocalStorage | 311.4 → 101.9 µs | 616.1 → 543.1 µs |
+
+BadgerDB와 Bolt는 하위 경로가 시작되면 해당 접두사 뒤로 이동한다. 이름이 비슷한 형제
+경로가 누락되지 않는지 [공통 테스트](../../pkg/drivers/transfer_test.go)로 확인했다.
+BadgerDB의 직계 자식 10개 조회 할당량은 7.35에서 7.76KiB로 증가했다.
+LocalStorage는 전체 맵을 순회하되 부모 경로 문자열을 만들지 않는다. 별도 상주 인덱스는 추가하지 않았다.
+
+### 저장 비용과 호환성
+
+| 작업 | 지연 시간 (전 → 후) | 작업당 할당량 (전 → 후) |
+| :--- | ---: | ---: |
+| BadgerDB 1KB 생성 | 17.93 → 13.69 µs | 15.57 → 12.30 KiB |
+| BadgerDB 4KB 생성 | 21.67 → 17.07 µs | 41.40 → 38.25 KiB |
+| BadgerDB 1MB 생성 | 582.0 → 573.7 µs | 9.877 → 9.748 MiB |
+| LocalStorage 빈 인덱스에서 생성 시작 | 30.74 → 31.58 ms | 13.42 → 12.24 KiB |
+| LocalStorage 인덱스 1만 개에서 생성 시작 | 35.59 → 35.72 ms | 5,637.42 → 74.55 KiB |
+
+- BadgerDB는 256KiB 미만 파일의 생성·덮어쓰기에서 청크와 메타데이터를 한 트랜잭션으로 저장한다.
+  큰 파일은 기존 배치를 유지한다. 1MB 생성의 시간·할당량 차이는 유의하지 않았다.
+  1MB 생성 프로파일에서 Ristretto의 메모리 할당 함수가 누적 할당의 75%를 차지했다.
+  별도 DB에서 값 분리 기준을 256KiB로 낮추면 1MB 생성 할당량은 69% 줄었지만
+  읽기와 탐색이 각각 63%, 71% 느려져 채택하지 않았다.
+- LocalStorage는 [인덱스 기록](../../pkg/drivers/localstorage/localstorage.go#L93)에 최대 64KiB의
+  출력 버퍼를 사용한다. 두 조건 모두 지연 시간 차이는 유의하지 않았다. 파일을 변경할 때마다
+  전체 JSON 배열을 기록하므로 디스크 기록량은 여전히 항목 수에 비례한다.
+- 기준 코드로 만든 암호화된 BadgerDB와 LocalStorage를 새 코드에서 열고, 새 코드로 생성·덮어쓴
+  파일을 기준 코드에서 다시 확인했다. 0, 1,024, 262,143, 262,144, 262,145, 700,000바이트
+  파일의 전체 내용이 일치했다. [입력 중단 테스트](../../pkg/drivers/badger/safety_test.go)도 통과했다.
+
+### Bolt 대용량 복사
+
+프로세스 최대 RSS에는 원본 준비 비용도 포함했다. 새 DB는 설정별 6회, 원본 기록 후
+재개방한 DB는 5회 실행했다. 아래 값은 기본 매핑과 256MiB 매핑의 중앙값이다.
+
+| 100MiB 복사 대상 | 새 DB (기본 → 256MiB) | 재개방 (기본 → 256MiB) |
+| :--- | ---: | ---: |
+| 파일 1개 | 438.3 → 338.7 MiB | 437.7 → 417.6 MiB |
+| 파일 10개가 든 디렉터리 | 216.5 → 214.8 MiB | 216.8 → 214.8 MiB |
+
+큰 단일 파일 복사가 잦은 환경은 `vfs.driver.bbolt.initialMmapSize = 268435456`을 비교할 수 있다.
+이 값은 메모리 상한이 아니다. Windows에서는 파일이 즉시 확장될 수 있고 디렉터리 복사의 효과는
+작아 기본값 0을 유지했다. 임시 Blob을 만드는 분할 커밋은 도입하지 않았다.
+[DB 확장 실패 테스트](../../pkg/drivers/bbolt/bbolt_test.go)에서 복사 실패 후 재개방해
+원본과 기존 대상의 ID와 내용을 확인했다.
+
+### 추가 검증 및 재현
+
+세 드라이버에서 반복 패턴 100MiB 파일의 생성·읽기·복사·백업·복원을 한 차례씩 실행했다.
+복사본과 복원 파일의 SHA-256이 원본과 일치했다. 동시에 실행한 작업자 4개가 각각
+4KiB 파일 생성과 원본 부분 읽기를 4회 반복해 내용을 확인했다. 이 부하 검사는 성능 비교에 사용하지 않았다.
+
+```sh
+go test ./pkg/drivers/... -run '^$' -bench '^Benchmark(Badger|Bolt|Local)List$' -benchmem -benchtime=250ms -count=8
+go test ./pkg/drivers/badger -run '^$' -bench '^Benchmark_BadgerVFS_Create$' -benchmem -benchtime=400ms -count=8
+go test ./pkg/drivers/localstorage -run '^$' -bench '^BenchmarkLocalIndexCreate$' -benchmem -benchtime=10x -count=8
+go test -c -o /tmp/govfs-bolt.test ./pkg/drivers/bbolt
+for files in 1 10; do
+  for mapping in 0 256; do
+    /usr/bin/time -l /tmp/govfs-bolt.test -test.run '^$' -test.bench "^BenchmarkBoltCopyMapping$/^files${files}$/^map${mapping}$" -test.benchtime=1x -test.benchmem
+  done
+done
+```
+
+Bolt 명령은 새 DB를 사용한다. 재개방과 버전 간 호환성 검증에는 임시 프로그램을 사용했다.

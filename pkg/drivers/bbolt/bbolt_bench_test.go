@@ -6,7 +6,9 @@ import (
 	"io"
 	"path/filepath"
 	"testing"
+	"uuid"
 
+	govfs "github.com/shabatoily/govfs"
 	"github.com/stretchr/testify/require"
 )
 
@@ -121,9 +123,38 @@ func Benchmark_BoltVFS_Seek(b *testing.B) {
 
 // 원본 생성과 복사본 삭제를 제외하고 대용량 파일 복사 비용을 측정한다.
 func BenchmarkBoltCopy100MB(b *testing.B) {
-	db := openBenchDB(b)
+	benchmarkBoltCopy(b, 1, 0)
+}
+
+// 최대 RSS 비교 시 각 하위 항목을 별도 프로세스에서 한 번씩 실행한다.
+func BenchmarkBoltCopyMapping(b *testing.B) {
+	for _, files := range []int{1, 10} {
+		for _, mapping := range []int{0, 256 << 20} {
+			b.Run(fmt.Sprintf("files%d/map%d", files, mapping>>20), func(b *testing.B) {
+				benchmarkBoltCopy(b, files, mapping)
+			})
+		}
+	}
+}
+
+func benchmarkBoltCopy(b *testing.B, files, mapping int) {
+	db, err := New(&Config{Path: filepath.Join(b.TempDir(), "drive.db"), InitialMmapSize: mapping})
+	require.NoError(b, err)
+	b.Cleanup(func() { require.NoError(b, db.Close()) })
 	const size = 100 << 20
-	src, err := db.Create("/source", io.LimitReader(zeroReader{}, size))
+	if files > 1 {
+		_, err = db.Mkdir("/source")
+		require.NoError(b, err)
+	}
+	for i := range files {
+		name := "/source"
+		if files > 1 {
+			name = fmt.Sprintf("/source/%d", i)
+		}
+		_, err = db.Create(name, io.LimitReader(zeroReader{}, int64(size/files)))
+		require.NoError(b, err)
+	}
+	src, err := db.StatByPath("/source")
 	require.NoError(b, err)
 	b.SetBytes(size)
 	b.ResetTimer()
@@ -131,7 +162,13 @@ func BenchmarkBoltCopy100MB(b *testing.B) {
 		dest, err := db.Copy(src.ID, "/copy")
 		b.StopTimer()
 		require.NoError(b, err)
-		require.Equal(b, int64(size), dest.Size)
+		if files == 1 {
+			require.Equal(b, int64(size), dest.Size)
+		} else {
+			items, err := db.List("/copy")
+			require.NoError(b, err)
+			require.Len(b, items, files)
+		}
 		require.NoError(b, db.Delete(dest.ID))
 		b.StartTimer()
 	}
@@ -142,4 +179,34 @@ type zeroReader struct{}
 func (zeroReader) Read(p []byte) (int, error) {
 	clear(p)
 	return len(p), nil
+}
+
+// 전체 항목 수를 고정하고 루트의 직계 자식 수만 바꾼다.
+func BenchmarkBoltList(b *testing.B) {
+	for _, direct := range []int{10, 10_000} {
+		b.Run(fmt.Sprint(direct), func(b *testing.B) {
+			db := openBenchDB(b)
+			tx, err := db.db.Begin(true)
+			require.NoError(b, err)
+			for i := range 10_000 {
+				name := fmt.Sprint(i)
+				m := govfs.Meta{ID: uuid.NewV4(), Name: name, Path: "/" + name}
+				if i == 0 {
+					m.Path = "/0/"
+					m.IsDir = true
+				} else if i >= direct {
+					m.Path = "/0/" + name
+				}
+				require.NoError(b, save(tx, entry{Meta: m}))
+			}
+			require.NoError(b, tx.Commit())
+			b.ResetTimer()
+			for range b.N {
+				items, err := db.List("/")
+				if err != nil || len(items) != direct {
+					b.Fatalf("List: %d entries, %v", len(items), err)
+				}
+			}
+		})
+	}
 }
