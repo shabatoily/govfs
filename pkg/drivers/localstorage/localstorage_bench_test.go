@@ -36,7 +36,7 @@ func Benchmark_LocalStorage_Create(b *testing.B) {
 	for _, bm := range benchmarks {
 		b.Run(bm.name, func(b *testing.B) {
 			ls, cleanup := openBenchLS(b)
-			defer cleanup()
+			b.Cleanup(cleanup)
 
 			data := make([]byte, bm.size)
 			b.SetBytes(int64(bm.size))
@@ -44,12 +44,11 @@ func Benchmark_LocalStorage_Create(b *testing.B) {
 			_, err := ls.Mkdir("/bench/")
 			require.NoError(b, err)
 
-			b.StopTimer()
 			paths := make([]string, b.N)
 			for i := range b.N {
 				paths[i] = fmt.Sprintf("/bench/%d", i)
 			}
-			b.StartTimer()
+			b.ResetTimer()
 
 			for i := range b.N {
 				_, err := ls.Create(paths[i], bytes.NewReader(data))
