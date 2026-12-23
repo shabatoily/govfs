@@ -108,3 +108,65 @@ func TestDefaultOptions(t *testing.T) {
 	require.Equal(t, DefaultFreelistType, opts.FreelistType)
 	require.False(t, opts.NoFreelistSync)
 }
+
+func TestBlobBoundaries(t *testing.T) {
+	fs, err := New(&Config{Path: filepath.Join(t.TempDir(), "drive.db")})
+	require.NoError(t, err)
+	defer func() { require.NoError(t, fs.Close()) }()
+
+	data := bytes.Repeat([]byte("abcdefg"), chunkSize)
+	for _, size := range []int{0, chunkSize - 1, chunkSize, chunkSize + 1, 2 * chunkSize} {
+		want := data[:size]
+		meta, err := fs.Create("/data", bytes.NewReader(want))
+		require.NoError(t, err)
+		require.Equal(t, int64(size), meta.Size)
+		f, err := fs.Open(meta.ID)
+		require.NoError(t, err)
+		got, err := io.ReadAll(f)
+		require.NoError(t, err)
+		require.Equal(t, want, got)
+		require.NoError(t, f.Close())
+		require.NoError(t, fs.Delete(meta.ID))
+	}
+}
+
+func TestBufferedSeekAndGrowth(t *testing.T) {
+	fs, err := New(&Config{Path: filepath.Join(t.TempDir(), "drive.db")})
+	require.NoError(t, err)
+	defer func() { require.NoError(t, fs.Close()) }()
+	data := bytes.Repeat([]byte("abcdefg"), chunkSize)
+	meta, err := fs.Create("/data", bytes.NewReader(data[:chunkSize+1]))
+	require.NoError(t, err)
+	f, err := fs.Open(meta.ID)
+	require.NoError(t, err)
+	defer func() { require.NoError(t, f.Close()) }()
+
+	// 작은 연속 읽기는 트랜잭션을 줄이고, 전송이 멈춘 동안에도 DB 확장을 허용한다.
+	before := fs.db.Stats().TxN
+	buf := make([]byte, 4096)
+	for i := range 4 {
+		_, err = io.ReadFull(f, buf)
+		require.NoError(t, err)
+		require.Equal(t, data[i*len(buf):(i+1)*len(buf)], buf)
+	}
+	require.Less(t, fs.db.Stats().TxN-before, 4)
+	require.Zero(t, fs.db.Stats().OpenTxN)
+	_, err = fs.Create("/larger", bytes.NewReader(data))
+	require.NoError(t, err)
+
+	_, err = f.Seek(-chunkSize, io.SeekCurrent)
+	require.Error(t, err)
+	pos, err := f.Seek(-1, io.SeekCurrent)
+	require.NoError(t, err)
+	require.Equal(t, int64(4*len(buf)-1), pos)
+	_, err = io.ReadFull(f, buf)
+	require.NoError(t, err)
+	require.Equal(t, data[pos:pos+int64(len(buf))], buf)
+	_, err = io.ReadFull(f, buf)
+	require.NoError(t, err)
+	_, err = f.Seek(-2, io.SeekEnd)
+	require.NoError(t, err)
+	tail, err := io.ReadAll(f)
+	require.NoError(t, err)
+	require.Equal(t, data[chunkSize-1:chunkSize+1], tail)
+}
