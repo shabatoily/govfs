@@ -121,13 +121,35 @@ func (m *DriveManager) Acquire(userID uuid.UUID) (vfs.VFS, func(), error) {
 
 // AcquireDrive는 캐시 조회 전에도 소유권과 상태를 확인한다. 빈 UUID는 내부 기본값 선택에만 쓴다.
 func (m *DriveManager) AcquireDrive(userID, id uuid.UUID) (vfs.VFS, func(), error) {
+	selection, err := m.AcquireSelected(userID, id)
+	return selection.VFS, selection.Release, err
+}
+
+func (m *DriveManager) ResolveDrive(owner, id uuid.UUID) (Drive, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	d, err := m.resolveLocked(userID, id)
+	return m.resolveLocked(owner, id)
+}
+
+// DriveSelection은 획득한 저장소와 반납 함수, 실제 선택된 UUID를 함께 전달한다.
+type DriveSelection struct {
+	ID      uuid.UUID
+	VFS     vfs.VFS
+	Release func()
+}
+
+func (m *DriveManager) AcquireSelected(owner, id uuid.UUID) (DriveSelection, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	d, err := m.resolveLocked(owner, id)
 	if err != nil {
-		return nil, nil, err
+		return DriveSelection{}, err
 	}
-	return m.acquireLocked(d)
+	drive, release, err := m.acquireLocked(d)
+	if err != nil {
+		return DriveSelection{}, err
+	}
+	return DriveSelection{ID: d.ID, VFS: drive, Release: release}, nil
 }
 
 func (m *DriveManager) acquireLocked(d Drive) (vfs.VFS, func(), error) {
@@ -183,7 +205,7 @@ func (m *DriveManager) BadgerResources() ([]types.BadgerResourceRes, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	resources := make([]types.BadgerResourceRes, 0, len(m.drives))
-	for _, entry := range m.drives {
+	for id, entry := range m.drives {
 		drive, ok := entry.drive.(*driverbadger.BadgerVFS)
 		if !ok {
 			continue
@@ -193,7 +215,7 @@ func (m *DriveManager) BadgerResources() ([]types.BadgerResourceRes, error) {
 			return nil, err
 		}
 		resources = append(resources, types.BadgerResourceRes{
-			UserID: entry.owner, LSMSize: lsm, VlogSize: vlog,
+			DriveID: id, UserID: entry.owner, LSMSize: lsm, VlogSize: vlog,
 			BlockCacheMaxCost: blockCache, IndexCacheMaxCost: indexCache,
 		})
 	}

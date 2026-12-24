@@ -10,6 +10,7 @@
 
     interface BadgerDrive {
         userId: string;
+        driveId: string;
         lsmSize: number;
         vlogSize: number;
         blockCacheMaxCost: number;
@@ -91,6 +92,7 @@
                             <thead class="text-gray-400">
                                 <tr>
                                     <th class="p-3">User ID</th>
+                                    <th class="p-3">Drive ID</th>
                                     <th class="p-3">LSM</th>
                                     <th class="p-3">VLog</th>
                                     <th class="p-3">Block cache</th>
@@ -101,6 +103,7 @@
                                 {#each status.badgerDrives as drive}
                                     <tr class="border-t border-gray-700">
                                         <td class="p-3 font-mono text-xs">{drive.userId}</td>
+                                        <td class="p-3 font-mono text-xs">{drive.driveId}</td>
                                         <td class="p-3">{formatBytes(drive.lsmSize)}</td>
                                         <td class="p-3">{formatBytes(drive.vlogSize)}</td>
                                         <td class="p-3">{formatBytes(drive.blockCacheMaxCost)}</td>

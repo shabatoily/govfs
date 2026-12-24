@@ -199,6 +199,7 @@ func registerRoutes(app *fiber.App, ctx serverContext) {
 
 	app.Route("/sse", func(router fiber.Router) {
 		router.Use(jwtAuth, userAuth, middlewares.Audit(ctx.Users))
+		router.Use(handlers.ScopeDriveEvents(ctx.Drives))
 		router.Get("/subscribe", sseHandler.Subscribe).Name("subscribe")
 		router.Post("/publish/:id?", sseHandler.Publish).Name("publish")
 		router.Get("/clients", sseHandler.Clients).Name("clients")
@@ -230,11 +231,12 @@ func withVFS(drives *services.DriveManager, broker *services.SSEBroker, handler 
 		if !ok {
 			return fiber.ErrUnauthorized
 		}
-		drive, release, err := handlers.AcquireDrive(ctx, drives, user.ID)
+		selection, err := handlers.AcquireDrive(ctx, drives, user.ID)
 		if err != nil {
 			return err
 		}
-		vfsHandler := handlers.NewVfsHandler(services.NewVfsService(drive, "/vfs"), broker, release, user.ID.String())
+		vfsHandler := handlers.NewVfsHandler(services.NewVfsService(selection.VFS, "/vfs"), broker,
+			selection.Release, handlers.DriveEventScope(user.ID, selection.ID))
 		defer vfsHandler.Close()
 		return handler(vfsHandler, ctx)
 	}
@@ -246,12 +248,12 @@ func withBadger(drives *services.DriveManager, handler func(*handlers.BadgerHand
 		if !ok {
 			return fiber.ErrUnauthorized
 		}
-		drive, release, err := handlers.AcquireDrive(ctx, drives, user.ID)
+		selection, err := handlers.AcquireDrive(ctx, drives, user.ID)
 		if err != nil {
 			return err
 		}
-		defer release()
-		badgerDrive, ok := drive.(*badger.BadgerVFS)
+		defer selection.Release()
+		badgerDrive, ok := selection.VFS.(*badger.BadgerVFS)
 		if !ok {
 			return vfs.ErrNotSupported
 		}

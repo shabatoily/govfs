@@ -1,16 +1,23 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
+	"mime/multipart"
+	"net"
 	"net/http"
 	"path/filepath"
 	"testing"
 	"time"
 
+	"github.com/gofiber/fiber/v3"
+	"github.com/shabatoily/govfs/internal/client"
+
 	"github.com/shabatoily/govfs/internal/config"
 	"github.com/shabatoily/govfs/internal/server/services"
+	"github.com/shabatoily/govfs/internal/types"
 	"github.com/shabatoily/govfs/pkg/drivers"
 	"github.com/stretchr/testify/require"
 )
@@ -99,8 +106,39 @@ func TestDriveAPI(t *testing.T) {
 	require.Contains(t, string(call("GET", "/vfs/", nil, 200)), "private")
 	require.NotContains(t, string(call("GET", "/vfs/", nil, 200, first)), "private")
 	call("DELETE", path, nil, 409)
+	call("GET", "/sse/clients?driveId="+adminID, nil, 404)
+	call("GET", "/sse/clients?driveId="+second, nil, 200)
+	call("GET", "/sse/clients?driveId="+second, nil, 400, second)
+	backup := call("POST", "/vfs/backup", nil, 200, second)
+	call("DELETE", "/drives/"+third, nil, 204)
+	destination := create("복원", "localstorage", 201)
+	var body bytes.Buffer
+	form := multipart.NewWriter(&body)
+	file, err := form.CreateFormFile("file", "drive.bak")
+	require.NoError(t, err)
+	_, err = file.Write(backup)
+	require.NoError(t, err)
+	require.NoError(t, form.Close())
+	req := request(t, "POST", "/vfs/restore", nil, token)
+	req.Body = io.NopCloser(&body)
+	req.ContentLength = int64(body.Len())
+	req.Header.Set("Content-Type", form.FormDataContentType())
+	req.Header.Set("X-Drive-ID", destination)
+	res, err := app.Test(req)
+	require.NoError(t, err)
+	require.Equal(t, 200, res.StatusCode)
+	require.NoError(t, res.Body.Close())
+	require.Contains(t, string(call("GET", "/vfs/", nil, 200, destination)), "private")
+	require.NotContains(t, string(call("GET", "/vfs/", nil, 200, first)), "private")
+	call("DELETE", "/drives/"+destination, nil, 204)
+	third = create("작업", "badger", 201)
+
 	member := token
 	token = admin
+	var usage types.UserDriveStatusRes
+	require.NoError(t, json.Unmarshal(call("GET", "/admin/users/"+list.Drives[0].UserID.String()+"/status", nil, 200), &usage))
+	require.Len(t, usage.Drives, 3)
+	require.Equal(t, 1, usage.Items)
 	call("GET", "/vfs/", nil, 404, second)
 	call("GET", "/badger/stats", nil, 404, third)
 	call("GET", path, nil, 404)
@@ -124,4 +162,67 @@ func TestDriveAPI(t *testing.T) {
 	call("GET", "/vfs/", nil, 401, third)
 	token = ""
 	call("GET", "/drives", nil, 401)
+}
+
+func TestSelectedDriveSSE(t *testing.T) {
+	cfg := localConfig(t)
+	cfg.Server.Auth.JWT = config.JWTConfig{Secret: "test-secret", Exp: time.Hour}
+	cfg.SetContext(t.Context())
+	require.NoError(t, Initialize(cfg))
+	app, err := New(cfg)
+	require.NoError(t, err)
+	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	go func() { _ = app.Listener(listener, fiber.ListenConfig{DisableStartupMessage: true}) }()
+	defer func() { require.NoError(t, app.Shutdown()) }()
+	token := loginToken(t, app, "admin", "password")
+	res, err := app.Test(request(t, "POST", "/drives", map[string]string{"name": "second", "driver": "localstorage"}, token))
+	require.NoError(t, err)
+	require.Equal(t, 201, res.StatusCode)
+	var second services.Drive
+	require.NoError(t, json.NewDecoder(res.Body).Decode(&second))
+	require.NoError(t, res.Body.Close())
+
+	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
+	defer cancel()
+	address := "http://" + listener.Addr().String()
+	firstClient, otherClient := client.New(address), client.New(address)
+	firstClient.SetToken(token)
+	otherClient.SetToken(token)
+	otherClient.SetDriveID(second.ID)
+	first, err := firstClient.SSE().SubscribeEvents(ctx)
+	require.NoError(t, err)
+	other, err := otherClient.SSE().SubscribeEvents(ctx)
+	require.NoError(t, err)
+	firstClient.SetClientID(first.ID)
+	otherClient.SetClientID(other.ID)
+	list, err := firstClient.Drives(ctx)
+	require.NoError(t, err)
+	res, err = app.Test(request(t, "PUT", "/drives/"+second.ID.String()+"/default", nil, token))
+	require.NoError(t, err)
+	require.Equal(t, 204, res.StatusCode)
+	require.NoError(t, res.Body.Close())
+	require.NoError(t, otherClient.SSE().Publish(ctx, first.ID, map[string]any{"path": "/wrong", "action": "vfs.create"}))
+	require.NoError(t, firstClient.VFS().CreateDir(ctx, "/first"))
+	require.NoError(t, otherClient.VFS().CreateDir(ctx, "/other"))
+	for _, pair := range []struct {
+		sub  *client.SSESubscription
+		path string
+	}{{first, "/first/"}, {other, "/other/"}} {
+		select {
+		case event := <-pair.sub.Events:
+			require.Equal(t, pair.path, event.Data.Meta.Path)
+		case <-ctx.Done():
+			t.Fatal("선택한 드라이브의 이벤트가 도착하지 않았습니다")
+		}
+	}
+	require.NotEqual(t, list.DefaultDriveID, second.ID)
+	firstFiles, err := firstClient.VFS().List(ctx, "/")
+	require.NoError(t, err)
+	otherFiles, err := otherClient.VFS().List(ctx, "/")
+	require.NoError(t, err)
+	require.Len(t, firstFiles, 1)
+	require.Len(t, otherFiles, 1)
+	require.Equal(t, "/first/", firstFiles[0].Path)
+	require.Equal(t, "/other/", otherFiles[0].Path)
 }

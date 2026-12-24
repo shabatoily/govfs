@@ -29,6 +29,7 @@
 		open: boolean;
 		online: boolean;
 		sseCount: number;
+        drives?: { driveId: string; name: string; driver: string; items: number; size: number }[];
 		items: number;
 		size: number;
 	}
@@ -173,9 +174,12 @@
 		<div class="mb-3 grid grid-cols-4 gap-2 text-sm">
 			<div class="rounded bg-gray-900 p-3">Items<br /><strong>{drive?.items ?? 0}</strong></div>
 			<div class="rounded bg-gray-900 p-3">Data size<br /><strong>{formatBytes(drive?.size ?? 0)}</strong></div>
-			<div class="rounded bg-gray-900 p-3">Badger drive<br /><strong class={drive?.open ? "text-green-300" : "text-gray-400"}>{drive?.open ? "Open" : "Closed"}</strong></div>
+			<div class="rounded bg-gray-900 p-3">Open drives<br /><strong class={drive?.open ? "text-green-300" : "text-gray-400"}>{drive?.open ? "Open" : "Closed"}</strong></div>
 			<div class="rounded bg-gray-900 p-3">SSE<br /><strong class={drive?.online ? "text-green-300" : "text-gray-400"}>{drive?.online ? `Online (${drive.sseCount})` : "Offline"}</strong></div>
 		</div>
+        {#each drive?.drives ?? [] as entry (entry.driveId)}
+            <p>{entry.name} ({entry.driver}) · {entry.items} items · {formatBytes(entry.size)}</p>
+        {/each}
 		{/if}
 		{#if activityVisible}
 		<div class="mt-6 mb-2 flex items-center justify-between">

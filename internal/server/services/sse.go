@@ -4,6 +4,7 @@ package services
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync/atomic"
 	"time"
 	"uuid"
@@ -221,7 +222,7 @@ func (b *SSEBroker) countUserClients(user string) int {
 	// ponytail: 전체 연결을 순회합니다. 조회가 병목이 되면 사용자별 카운터로 교체합니다.
 	count := 0
 	for _, c := range b.clients {
-		if c.User == user {
+		if c.User == user || strings.HasPrefix(c.User, user+"/") {
 			count++
 		}
 	}

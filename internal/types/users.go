@@ -45,6 +45,7 @@ type StatusRes struct {
 }
 
 type BadgerResourceRes struct {
+	DriveID           uuid.UUID `json:"driveId"`
 	UserID            uuid.UUID `json:"userId"`
 	LSMSize           int64     `json:"lsmSize"`
 	VlogSize          int64     `json:"vlogSize"`
@@ -57,17 +58,27 @@ type StorageStatRes struct {
 	Size  int64 `json:"size"`
 }
 
+type DriveUsageRes struct {
+	DriveID uuid.UUID `json:"driveId"`
+	Name    string    `json:"name"`
+	Driver  string    `json:"driver"`
+	Open    bool      `json:"open"`
+	StorageStatRes
+}
+
 type UserDriveStatusRes struct {
-	UserID   uuid.UUID `json:"userId"`
-	Username string    `json:"username"`
-	Open     bool      `json:"open"`
-	Online   bool      `json:"online"`
-	SSECount int       `json:"sseCount"`
-	Items    int       `json:"items"`
-	Size     int64     `json:"size"`
+	Drives   []DriveUsageRes `json:"drives"`
+	UserID   uuid.UUID       `json:"userId"`
+	Username string          `json:"username"`
+	Open     bool            `json:"open"`
+	Online   bool            `json:"online"`
+	SSECount int             `json:"sseCount"`
+	Items    int             `json:"items"`
+	Size     int64           `json:"size"`
 }
 
 type UserEventRes struct {
+	DriveID   string    `json:"driveId,omitempty"`
 	ID        uuid.UUID `json:"id"`
 	UserID    uuid.UUID `json:"userId"`
 	Username  string    `json:"username"`

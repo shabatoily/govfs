@@ -23,9 +23,9 @@
 
             await appState.checkAuth();
             sseClient.disconnect();
-            sseClient.connect();
+            if (appState.driveId) sseClient.connect(appState.driveId);
             appState.addToast("Logged in successfully", "success");
-            appState.refresh();
+            if (appState.driveId) appState.refresh();
         } catch (e: any) {
             errorMsg = e.message;
             appState.addToast(e.message, "error");

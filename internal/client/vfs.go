@@ -214,7 +214,7 @@ func (c *VFSClient) Backup(ctx context.Context) (io.ReadCloser, error) {
 
 func (c *VFSClient) stream(ctx context.Context, method, endpoint string) (io.ReadCloser, error) {
 	c.mu.RLock()
-	serverURL, token := c.url, c.token
+	serverURL, token, driveID := c.url, c.token, c.driveID
 	c.mu.RUnlock()
 	req, err := http.NewRequestWithContext(ctx, method, serverURL+endpoint, http.NoBody)
 	if err != nil {
@@ -225,6 +225,9 @@ func (c *VFSClient) stream(ctx context.Context, method, endpoint string) (io.Rea
 	}
 	if token != "" && token != disabledToken {
 		req.Header.Set(fiber.HeaderAuthorization, "Bearer "+token)
+	}
+	if driveID != "" {
+		req.Header.Set("X-Drive-ID", driveID)
 	}
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {

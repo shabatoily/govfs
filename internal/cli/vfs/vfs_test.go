@@ -46,10 +46,13 @@ func TestBackupFailurePreservesExistingFile(t *testing.T) {
 func TestBackupPublishesOnlyAfterFileReplacement(t *testing.T) {
 	for _, fail := range []bool{false, true} {
 		t.Run(map[bool]string{false: "success", true: "replacement failure"}[fail], func(t *testing.T) {
-			h, output := testHandler(t, func(w http.ResponseWriter, _ *http.Request) {
+			driveID := uuid.NewV4()
+			h, output := testHandler(t, func(w http.ResponseWriter, r *http.Request) {
+				assert.Equal(t, driveID.String(), r.Header.Get("X-Drive-ID"))
 				_, err := w.Write([]byte("new backup"))
 				assert.NoError(t, err)
 			})
+			h.client.SetDriveID(driveID)
 			dir := t.TempDir()
 			dest := filepath.Join(dir, "backup")
 			previous := dest

@@ -35,7 +35,7 @@ func TestSSEClient_Publish(t *testing.T) {
 		data := map[string]any{"key": "value"}
 
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			assert.Equal(t, "/sse/"+id.String()+"/publish", r.URL.Path)
+			assert.Equal(t, "/sse/publish/"+id.String(), r.URL.Path)
 			assert.Equal(t, http.MethodPost, r.Method)
 			assert.Equal(t, "application/json", r.Header.Get("Content-Type"))
 

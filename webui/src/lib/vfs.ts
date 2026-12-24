@@ -38,6 +38,7 @@ import { isPreviewType } from "./utils";
 
 function getHeaders(contentType?: string): HeadersInit {
     const headers: HeadersInit = {};
+    if (appState.driveId) headers["X-Drive-ID"] = appState.driveId;
     if (contentType) {
         headers['Content-Type'] = contentType;
     }

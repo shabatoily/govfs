@@ -9,7 +9,6 @@ import (
 
 	db "github.com/dgraph-io/badger/v4"
 	"github.com/gofiber/fiber/v3"
-	vfs "github.com/shabatoily/govfs"
 	"github.com/shabatoily/govfs/internal/server/middlewares"
 	"github.com/shabatoily/govfs/internal/server/services"
 	"github.com/shabatoily/govfs/pkg/drivers"
@@ -71,21 +70,61 @@ func parseDriveID(raw string) (uuid.UUID, error) {
 }
 
 // 헤더를 생략한 경우에만 기본 드라이브로 연결한다.
-func AcquireDrive(c fiber.Ctx, m *services.DriveManager, owner uuid.UUID) (vfs.VFS, func(), error) {
-	var id uuid.UUID
+func SelectionID(c fiber.Ctx) (uuid.UUID, error) {
 	values := c.Request().Header.PeekAll("X-Drive-ID")
 	if len(values) > 1 {
-		return nil, nil, fiber.ErrBadRequest
+		return uuid.Nil(), fiber.ErrBadRequest
 	}
 	if len(values) == 1 {
-		var err error
-		id, err = parseDriveID(string(values[0]))
-		if err != nil {
-			return nil, nil, err
-		}
+		return parseDriveID(string(values[0]))
 	}
-	drive, release, err := m.AcquireDrive(owner, id)
-	return drive, release, driveError(err)
+	return uuid.Nil(), nil
+}
+
+func AcquireDrive(c fiber.Ctx, m *services.DriveManager, owner uuid.UUID) (services.DriveSelection, error) {
+	id, err := SelectionID(c)
+	if err != nil {
+		return services.DriveSelection{}, err
+	}
+	selection, err := m.AcquireSelected(owner, id)
+	if err == nil {
+		middlewares.SetAuditDrive(c, selection.ID)
+	}
+	return selection, driveError(err)
+}
+
+func DriveEventScope(owner, id uuid.UUID) string { return owner.String() + "/" + id.String() }
+
+func ScopeDriveEvents(m *services.DriveManager) fiber.Handler {
+	return func(c fiber.Ctx) error {
+		user, ok := middlewares.CurrentUser(c)
+		if !ok {
+			return fiber.ErrUnauthorized
+		}
+		id, err := SelectionID(c)
+		if err != nil {
+			return err
+		}
+		// EventSource는 사용자 정의 헤더를 지원하지 않는다.
+		values := c.Request().URI().QueryArgs().PeekMulti("driveId")
+		if len(values) > 1 || len(values) == 1 && len(c.Request().Header.PeekAll("X-Drive-ID")) > 0 {
+			return fiber.ErrBadRequest
+		}
+		if len(values) == 1 {
+			id, err = parseDriveID(string(values[0]))
+			if err != nil {
+				return err
+			}
+		}
+		d, err := m.ResolveDrive(user.ID, id)
+		if err != nil {
+			return driveError(err)
+		}
+		middlewares.SetAuditDrive(c, d.ID)
+		c.Set("X-Drive-ID", d.ID.String())
+		c.Locals(sseDriveScopeKey, DriveEventScope(user.ID, d.ID))
+		return c.Next()
+	}
 }
 
 func driveRoute(fn func(fiber.Ctx, uuid.UUID, uuid.UUID) error) fiber.Handler {
@@ -102,7 +141,11 @@ func driveRoute(fn func(fiber.Ctx, uuid.UUID, uuid.UUID) error) fiber.Handler {
 				return err
 			}
 		}
-		return driveError(fn(c, user.ID, id))
+		err := fn(c, user.ID, id)
+		if err == nil && id != uuid.Nil() {
+			middlewares.SetAuditDrive(c, id)
+		}
+		return driveError(err)
 	}
 }
 
@@ -161,6 +204,7 @@ func (h driveHandler) create(c fiber.Ctx, owner, _ uuid.UUID) error {
 	if err != nil {
 		return err
 	}
+	middlewares.SetAuditDrive(c, d.ID)
 	return c.Status(fiber.StatusCreated).JSON(d)
 }
 

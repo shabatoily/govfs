@@ -17,10 +17,11 @@ const disabledToken = "disabled"
 
 // baseClient는 모든 세부 클라이언트에서 공통으로 사용하는 기본 클라이언트 구조체입니다.
 type baseClient struct {
-	mu    sync.RWMutex // 읽기/쓰기 잠금 제어
-	c     *client.Client
-	url   string
-	token string
+	mu      sync.RWMutex // 읽기/쓰기 잠금 제어
+	c       *client.Client
+	url     string
+	token   string
+	driveID string
 }
 
 // SetToken은 서버 통신에 사용할 인증 토큰을 수동으로 설정합니다.
@@ -33,6 +34,14 @@ func (c *baseClient) SetToken(token string) {
 		authorization = "Bearer " + token
 	}
 	c.c.SetHeader(fiber.HeaderAuthorization, authorization)
+}
+
+// SetDriveID는 파일 요청과 SSE 연결에 사용할 드라이브를 지정한다.
+func (c *baseClient) SetDriveID(id uuid.UUID) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.driveID = id.String()
+	c.c.SetHeader("X-Drive-ID", c.driveID)
 }
 
 // SetClientID는 비동기 작업 완료 알림을 받을 SSE 클라이언트 ID를 설정합니다.

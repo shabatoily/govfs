@@ -83,6 +83,12 @@ func AdminOnly(ctx fiber.Ctx) error {
 	return ctx.Next()
 }
 
+type auditDriveKey struct{}
+
+func SetAuditDrive(ctx fiber.Ctx, id uuid.UUID) {
+	ctx.Locals(auditDriveKey{}, id.String())
+}
+
 func Audit(store *services.UserStore) fiber.Handler {
 	return func(ctx fiber.Ctx) error {
 		err := ctx.Next()
@@ -97,7 +103,8 @@ func Audit(store *services.UserStore) fiber.Handler {
 		if fiberErr, ok := err.(*fiber.Error); ok {
 			status = fiberErr.Code
 		}
-		if recordErr := store.RecordEvent(user, ctx.Route().Name, status); recordErr != nil {
+		drive, _ := ctx.Locals(auditDriveKey{}).(string)
+		if recordErr := store.RecordEvent(user, ctx.Route().Name, status, drive); recordErr != nil {
 			log.Errorf("failed to record user event: %v", recordErr)
 		}
 		return err
