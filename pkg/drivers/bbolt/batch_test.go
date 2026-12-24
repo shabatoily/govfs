@@ -131,8 +131,10 @@ func TestBatchFailureAndCopy(t *testing.T) {
 	require.NoError(t, db.Delete(dir.ID))
 	assertContent(t, db, child, want)
 	assertBlobs(t, db, 0, 1)
+	before := committedID(t, db)
 	_, err = db.Write(child.ID, strings.NewReader("small"))
 	require.NoError(t, err)
+	require.Equal(t, before+1, committedID(t, db))
 	assertContent(t, db, child, "small")
 	assertBlobs(t, db, 0, 1)
 }
@@ -170,7 +172,7 @@ func TestBatchRecoveryAfterCommit(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "data.db")
 	db, err := New(&Config{Path: path})
 	require.NoError(t, err)
-	meta, err := db.Create("/file", io.LimitReader(zeroReader{}, batchBytes+1))
+	meta, err := db.Create("/file", io.LimitReader(zeroReader{}, inlineDeleteLimit+1))
 	require.NoError(t, err)
 	var obsolete []uuid.UUID
 	require.NoError(t, db.db.Update(func(tx *bolt.Tx) error {
@@ -217,4 +219,28 @@ func TestBatchCopyRollback(t *testing.T) {
 	assertBlobs(t, db, 0, 3)
 	_, err = db.StatByPath("/target/a")
 	require.ErrorIs(t, err, vfs.ErrNotFound)
+}
+
+func TestBatchInlineDelete(t *testing.T) {
+	db := openBatchDB(t, filepath.Join(t.TempDir(), "data.db"))
+	old, err := db.Create("/file", io.LimitReader(zeroReader{}, inlineDeleteLimit))
+	require.NoError(t, err)
+	before := committedID(t, db)
+	_, err = db.Write(old.ID, strings.NewReader("new"))
+	require.NoError(t, err)
+	require.Equal(t, before+1, committedID(t, db))
+	assertContent(t, db, old, "new")
+	assertBlobs(t, db, 0, 1)
+}
+
+func TestBatchShortReads(t *testing.T) {
+	db := openBatchDB(t, filepath.Join(t.TempDir(), "data.db"))
+	want := strings.Repeat("ab", chunkSize+1)
+	meta, err := db.Create("/file", iotest.DataErrReader(iotest.HalfReader(strings.NewReader(want))))
+	require.NoError(t, err)
+	assertContent(t, db, meta, want)
+	broken := io.MultiReader(io.LimitReader(zeroReader{}, 2*chunkSize), iotest.ErrReader(io.ErrUnexpectedEOF))
+	_, err = db.Write(meta.ID, iotest.DataErrReader(broken))
+	require.ErrorIs(t, err, io.ErrUnexpectedEOF)
+	assertContent(t, db, meta, want)
 }

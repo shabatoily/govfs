@@ -29,8 +29,11 @@ func subtree(tx *bolt.Tx, root entry) ([]entry, error) {
 	return items, err
 }
 
+// 이 크기까지는 교체와 함께 삭제해 별도 정리 커밋을 피한다.
+const inlineDeleteLimit = 128 << 20
+
 func retire(tx *bolt.Tx, e entry, obsolete *[]uuid.UUID) error {
-	if e.Size <= batchBytes {
+	if e.Size <= inlineDeleteLimit {
 		return tx.Bucket(dataBucket).DeleteBucket(e.Blob[:])
 	}
 	*obsolete = append(*obsolete, e.Blob)
