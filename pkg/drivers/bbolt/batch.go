@@ -106,23 +106,43 @@ func (fs *BoltVFS) cleanup(id uuid.UUID) {
 
 // 정확히 한 배치인 입력도 단일 커밋으로 처리하기 위해 한 바이트 더 읽는다.
 // 이전 트랜잭션이 끝난 뒤에만 청크 메모리를 재사용한다.
-func readBatch(input *io.LimitedReader, buf *bytes.Buffer, chunks [][]byte) (int, bool, error) {
-	for i := range chunks {
-		input.N = int64(chunkSize - buf.Len())
-		if _, err := buf.ReadFrom(input); err != nil {
-			return 0, false, err
+func readBatch(input *io.LimitedReader, buf, next *bytes.Buffer, chunks [][]byte) (int, bool, error) {
+	// 첫 청크는 풀의 버퍼를 그대로 사용해 작은 파일의 고정 할당을 피한다.
+	input.N = int64(chunkSize - buf.Len())
+	if _, err := buf.ReadFrom(input); err != nil {
+		return 0, false, err
+	}
+	if buf.Len() == 0 {
+		return 0, true, nil
+	}
+	chunks[0] = buf.Bytes()
+	if buf.Len() < chunkSize {
+		return 1, true, nil
+	}
+	for i := 1; i < len(chunks); i++ {
+		if chunks[i] == nil {
+			chunks[i] = make([]byte, chunkSize)
 		}
-		if buf.Len() == 0 {
-			return i, true, nil
-		}
-		chunks[i] = append(chunks[i][:0], buf.Bytes()...)
-		buf.Reset()
-		if len(chunks[i]) < chunkSize {
-			return i + 1, true, nil
+		chunk := chunks[i]
+		// 마지막 바이트와 함께 전달된 오류도 보존한다.
+		for n := 0; n < chunkSize; {
+			m, err := input.R.Read(chunk[n:])
+			n += m
+			if err == io.EOF {
+				if n == 0 {
+					return i, true, nil
+				}
+				chunks[i] = chunk[:n]
+				return i + 1, true, nil
+			}
+			if err != nil {
+				return 0, false, err
+			}
 		}
 	}
 	input.N = 1
-	n, err := buf.ReadFrom(input)
+	next.Reset()
+	n, err := next.ReadFrom(input)
 	return len(chunks), n == 0, err
 }
 
@@ -136,6 +156,7 @@ func (fs *BoltVFS) store(e *entry, r io.Reader, previous *entry) error {
 		buf.Grow(min(max(sized.Len(), 0), chunkSize) + bytes.MinRead)
 	}
 	input := &io.LimitedReader{R: r}
+	var next bytes.Buffer
 	var chunks [batchChunks][]byte
 	var obsolete []uuid.UUID
 	staged := false
@@ -145,7 +166,7 @@ func (fs *BoltVFS) store(e *entry, r io.Reader, previous *entry) error {
 		}
 	}()
 	for {
-		n, last, err := readBatch(input, buf, chunks[:])
+		n, last, err := readBatch(input, buf, &next, chunks[:])
 		if err != nil {
 			return err
 		}
@@ -165,6 +186,8 @@ func (fs *BoltVFS) store(e *entry, r io.Reader, previous *entry) error {
 		if last {
 			break
 		}
+		buf.Reset()
+		buf.Write(next.Bytes())
 	}
 	for _, id := range obsolete {
 		fs.cleanup(id)
