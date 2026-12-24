@@ -123,7 +123,7 @@ build-docker:
 build-webui:
 	@echo "[build-webui] building webui"
 	@echo "[build-webui] yarn build"
-	@yarn --cwd webui build
+	@cd webui && yarn build
 	@echo "[build-webui] complete build-webui"
 
 ##clean: clean project build and cache
@@ -170,7 +170,7 @@ install:
 	@echo "[install] go install github.com/swaggo/swag/v2/cmd/swag@$(SWAGGO_VERSION)"
 	@go install github.com/swaggo/swag/v2/cmd/swag@$(SWAGGO_VERSION)
 	@echo "[install] yarn install"
-	@yarn --cwd webui install
+	@cd webui && yarn install
 	@echo "[install] complete install"
 
 ##fmt: Run code formatter
