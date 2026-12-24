@@ -30,7 +30,7 @@ func TestTransferFileAcrossEngines(t *testing.T) {
 		require.NoError(t, err)
 		selection, err := manager.AcquireSelected(admin.ID, d.ID)
 		require.NoError(t, err)
-		defer selection.Release()
+		t.Cleanup(selection.Release)
 		drives = append(drives, selection)
 	}
 	for i, src := range drives {

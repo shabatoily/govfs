@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"path"
+	"strings"
 	"sync"
 	"uuid"
 
@@ -103,7 +104,8 @@ func (r transferReader) Read(p []byte) (int, error) {
 
 // TransferFile은 두 드라이브를 UUID 순서로 잠가 서로 반대 방향의 전송도 안전하게 처리한다.
 func (s DriveSelection) TransferFile(ctx context.Context, dst DriveSelection, req FileTransfer) (FileTransferResult, error) {
-	if s.ID == dst.ID || req.Path == vfs.Root || !path.IsAbs(req.Path) || path.Clean(req.Path) != req.Path {
+	if s.ID == dst.ID || req.Path == vfs.Root || !path.IsAbs(req.Path) ||
+		path.Clean(req.Path) != req.Path || strings.ContainsAny(req.Path, "\\\x00") {
 		return FileTransferResult{}, vfs.ErrInvalidPath
 	}
 	first, second := s, dst
@@ -157,8 +159,8 @@ func (s DriveSelection) copyFile(ctx context.Context, dst vfs.VFS, req FileTrans
 			err = errors.Join(err, dst.Delete(temp.ID))
 		}
 	}()
-	if err = verifyTransfer(ctx, dst, temp, transferDigest{size: before.Size, hash: hash.Sum(nil)}); err != nil {
-		return result, err
+	if verifyErr := verifyTransfer(ctx, dst, temp, transferDigest{size: before.Size, hash: hash.Sum(nil)}); verifyErr != nil {
+		return result, verifyErr
 	}
 	if before.Comments != "" {
 		if _, err = dst.WriteComments(temp.ID, before.Comments); err != nil {
@@ -172,8 +174,8 @@ func (s DriveSelection) copyFile(ctx context.Context, dst vfs.VFS, req FileTrans
 	if before != after {
 		return result, ErrSourceChanged
 	}
-	if err = ctx.Err(); err != nil {
-		return result, err
+	if contextErr := ctx.Err(); contextErr != nil {
+		return result, contextErr
 	}
 	result.Destination, err = dst.Move(temp.ID, req.Path, uuid.Nil())
 	return result, err
@@ -191,8 +193,8 @@ func verifyTransfer(ctx context.Context, dst vfs.VFS, meta vfs.Meta, want transf
 	}
 	hash := sha256.New()
 	n, err := io.Copy(hash, transferReader{ctx, file})
-	if err = errors.Join(err, file.Close()); err != nil {
-		return err
+	if closeErr := errors.Join(err, file.Close()); closeErr != nil {
+		return closeErr
 	}
 	if meta.Size != want.size || n != want.size || !bytes.Equal(hash.Sum(nil), want.hash) {
 		return ErrTransferIntegrity

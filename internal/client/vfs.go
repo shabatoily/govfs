@@ -181,6 +181,23 @@ func (c *VFSClient) Copy(ctx context.Context, id uuid.UUID, dstName string) erro
 	return checkResponse[*any](resp, fiber.StatusAccepted, nil)
 }
 
+// Transfer는 파일을 다른 드라이브에 복사하거나 이동합니다.
+func (c *VFSClient) Transfer(ctx context.Context, id uuid.UUID, req types.DriveTransferReq) (types.DriveTransferRes, error) {
+	cfg, err := createJSONConfig(ctx, req)
+	if err != nil {
+		return types.DriveTransferRes{}, err
+	}
+	resp, err := c.c.Post("/vfs/"+id.String()+"/transfer", cfg)
+	if err != nil {
+		return types.DriveTransferRes{}, err
+	}
+	var result types.DriveTransferRes
+	if checkErr := checkResponse(resp, fiber.StatusCreated, &result); checkErr != nil {
+		return types.DriveTransferRes{}, checkErr
+	}
+	return result, nil
+}
+
 // Delete는 파일 또는 디렉토리를 삭제합니다. (비동기 처리)
 func (c *VFSClient) Delete(ctx context.Context, id uuid.UUID) error {
 	resp, err := c.c.Delete("/vfs/"+id.String(), client.Config{Ctx: ctx})

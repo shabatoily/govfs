@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strings"
 	"time"
+	"uuid"
 
 	"github.com/gofiber/fiber/v3"
 	vfs "github.com/shabatoily/govfs"
@@ -11,12 +12,6 @@ import (
 	"github.com/shabatoily/govfs/internal/server/services"
 	"github.com/shabatoily/govfs/internal/types"
 )
-
-type DriveTransferReq struct {
-	DestinationDriveID string `json:"destinationDriveId"`
-	DestinationPath    string `json:"destinationPath"`
-	Operation          string `json:"operation" enums:"copy,move"`
-}
 
 type driveTransferHandler struct {
 	manager *services.DriveManager
@@ -35,8 +30,8 @@ func NewDriveTransferHandler(manager *services.DriveManager, broker *services.SS
 // @Security BearerAuth
 // @Param X-Drive-ID header string false "원본 드라이브 UUID"
 // @Param id path string true "원본 파일 UUID"
-// @Param request body DriveTransferReq true "전송 정보"
-// @Success 201 {object} services.FileTransferResult
+// @Param request body types.DriveTransferReq true "전송 정보"
+// @Success 201 {object} types.DriveTransferRes
 // @Failure 400,401,404,409,422,500 {string} string
 // @Router /vfs/{id}/transfer [post]
 func (h driveTransferHandler) transfer(c fiber.Ctx) error {
@@ -48,15 +43,12 @@ func (h driveTransferHandler) transfer(c fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
-	var req DriveTransferReq
-	if err = decodeDrive(c, &req); err != nil {
-		return err
+	var req types.DriveTransferReq
+	if decodeErr := decodeDrive(c, &req); decodeErr != nil {
+		return decodeErr
 	}
-	target, err := parseDriveID(req.DestinationDriveID)
-	if err != nil {
-		return err
-	}
-	if (req.Operation != "copy" && req.Operation != "move") || strings.ContainsAny(req.DestinationPath, "\\\x00") {
+	if req.DestinationDriveID == uuid.Nil() || (req.Operation != "copy" && req.Operation != "move") ||
+		strings.ContainsAny(req.DestinationPath, "\\\x00") {
 		return fiber.ErrBadRequest
 	}
 	source, err := AcquireDrive(c, h.manager, user.ID)
@@ -64,7 +56,7 @@ func (h driveTransferHandler) transfer(c fiber.Ctx) error {
 		return err
 	}
 	defer source.Release()
-	dst, err := h.manager.AcquireSelected(user.ID, target)
+	dst, err := h.manager.AcquireSelected(user.ID, req.DestinationDriveID)
 	if err != nil {
 		return driveError(err)
 	}
@@ -90,8 +82,12 @@ func (h driveTransferHandler) run(c fiber.Ctx, src, dst services.DriveSelection,
 	if result.SourceRemoved {
 		h.broker.Broadcast(DriveEventScope(user.ID, src.ID), &types.SSEData{
 			Timestamp: time.Now(), Status: true,
-			Meta: types.SSEMeta{ID: req.ID, Path: result.SourcePath, Action: "vfs.delete"},
+			Meta: types.SSEMeta{ID: req.ID, Path: result.SourcePath, Action: vfsDeleteAction},
 		}, 0)
 	}
-	return c.Status(fiber.StatusCreated).JSON(result)
+	return c.Status(fiber.StatusCreated).JSON(types.DriveTransferRes{
+		Destination:   types.MetaRes{Meta: result.Destination, URL: "/vfs/" + result.Destination.ID.String()},
+		SourceRemoved: result.SourceRemoved,
+		Warning:       result.Warning,
+	})
 }
