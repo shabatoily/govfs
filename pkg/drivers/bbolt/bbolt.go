@@ -105,6 +105,9 @@ func New(cfg *Config) (*BoltVFS, error) {
 		return nil, errors.Join(err, db.Close())
 	}
 	fs := &BoltVFS{db: db}
+	if err := fs.recoverPending(); err != nil {
+		return nil, errors.Join(err, db.Close())
+	}
 	if cfg.Context != nil {
 		logger := cfg.Logger
 		fs.stop = context.AfterFunc(cfg.Context, func() {
@@ -117,7 +120,7 @@ func New(cfg *Config) (*BoltVFS, error) {
 }
 
 func initBuckets(tx *bolt.Tx) error {
-	for _, name := range [][]byte{metaBucket, indexBucket, dataBucket} {
+	for _, name := range [][]byte{metaBucket, indexBucket, dataBucket, pendingBucket} {
 		if _, err := tx.CreateBucketIfNotExists(name); err != nil {
 			return err
 		}
@@ -215,20 +218,18 @@ func (fs *BoltVFS) create(p string, dir bool, r io.Reader) (vfs.Meta, error) {
 	}
 	e := entry{Meta: vfs.Meta{ID: uuid.NewV4(), IsDir: dir, Modified: time.Now()}}
 	setPath(&e, p)
-	err = fs.db.Update(func(tx *bolt.Tx) error {
-		if err := checkParent(tx, p); err != nil {
-			return err
-		}
-		if tx.Bucket(metaBucket).Get(pathKey(p)) != nil {
-			return vfs.ErrAlreadyExists
-		}
-		if !dir {
-			if err := writeBlob(tx, &e, r); err != nil {
+	if dir {
+		err = fs.db.Update(func(tx *bolt.Tx) error {
+			if err := checkCreate(tx, p); err != nil {
 				return err
 			}
+			return save(tx, e)
+		})
+	} else {
+		if err = fs.db.View(func(tx *bolt.Tx) error { return checkCreate(tx, p) }); err == nil {
+			err = fs.store(&e, r, nil)
 		}
-		return save(tx, e)
-	})
+	}
 	return metaResult(e, err)
 }
 
@@ -265,17 +266,21 @@ func (fs *BoltVFS) Write(id uuid.UUID, r io.Reader) (vfs.Meta, error) {
 	if r == nil {
 		return vfs.Meta{}, errors.New("bbolt: nil file reader")
 	}
-	return fs.update(id, func(tx *bolt.Tx, e *entry) error {
-		if e.IsDir {
-			return vfs.ErrAlreadyExists
-		}
-		old := e.Blob
-		if err := writeBlob(tx, e, r); err != nil {
-			return err
-		}
-		e.Modified = time.Now()
-		return tx.Bucket(dataBucket).DeleteBucket(old[:])
+	var previous entry
+	err := fs.db.View(func(tx *bolt.Tx) error {
+		var err error
+		previous, err = lookupID(tx, id)
+		return err
 	})
+	if err != nil {
+		return vfs.Meta{}, err
+	}
+	if previous.IsDir {
+		return vfs.Meta{}, vfs.ErrAlreadyExists
+	}
+	e := previous
+	err = fs.store(&e, r, &previous)
+	return metaResult(e, err)
 }
 
 func (fs *BoltVFS) WriteComments(id uuid.UUID, comments string) (vfs.Meta, error) {
