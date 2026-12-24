@@ -16,6 +16,7 @@ import (
 	vfs "github.com/shabatoily/govfs"
 	"github.com/shabatoily/govfs/internal/config"
 	"github.com/shabatoily/govfs/pkg/drivers"
+	"github.com/shabatoily/govfs/pkg/drivers/bbolt"
 	"github.com/shabatoily/govfs/pkg/drivers/localstorage"
 )
 
@@ -92,7 +93,7 @@ func driveNameKey(owner uuid.UUID, name string) []byte {
 	return []byte("drive-name:" + owner.String() + ":" + name)
 }
 
-func registerDrive(tx *badgerdb.Txn, d Drive, primary bool) error {
+func RegisterDrive(tx *badgerdb.Txn, d Drive, primary bool) error {
 	nameKey := driveNameKey(d.UserID, d.Name)
 	if _, err := tx.Get(nameKey); err == nil {
 		return ErrAlreadyExists
@@ -163,9 +164,11 @@ func (s *DriveStore) Open(d Drive) (vfs.VFS, error) {
 	}
 	switch d.Driver {
 	case drivers.DriverTypeBBolt:
-		err = checkFile(cfg.BBolt.Path)
+		if err = checkFile(cfg.BBolt.Path); err == nil {
+			return bbolt.OpenExisting(&cfg.BBolt)
+		}
 	case drivers.DriverTypeBadger:
-		err = checkBadgerFiles(dir)
+		err = CheckBadgerFiles(dir)
 	case drivers.DriverTypeLocalStorage:
 		err = checkFile(filepath.Join(dir, localstorage.IndexFileName))
 	}
@@ -233,7 +236,7 @@ func (s *DriveStore) Create(owner uuid.UUID, name string, kind drivers.DriverTyp
 	if err != nil {
 		return Drive{}, err
 	}
-	err = s.db.Update(func(tx *badgerdb.Txn) error { return registerDrive(tx, d, false) })
+	err = s.db.Update(func(tx *badgerdb.Txn) error { return RegisterDrive(tx, d, false) })
 	if err != nil {
 		return Drive{}, errors.Join(err, cleanup())
 	}
@@ -256,7 +259,7 @@ func (s *DriveStore) Rename(owner, id uuid.UUID, name string) error {
 		}
 		d.Name = name
 		d.UpdatedAt = time.Now().UTC()
-		return registerDrive(tx, d, false)
+		return RegisterDrive(tx, d, false)
 	})
 }
 
