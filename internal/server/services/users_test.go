@@ -10,11 +10,20 @@ import (
 	"uuid"
 
 	badgerdb "github.com/dgraph-io/badger/v4"
+	"github.com/shabatoily/govfs/internal/config"
 	"github.com/shabatoily/govfs/internal/types"
+	"github.com/shabatoily/govfs/pkg/drivers"
+	"github.com/shabatoily/govfs/pkg/drivers/localstorage"
 )
 
+func emptyStore(root string) (*UserStore, error) {
+	cfg := config.VfsConfig{DefaultDriver: drivers.DriverTypeLocalStorage, AllowedDrivers: []drivers.DriverType{drivers.DriverTypeLocalStorage}, MaxDrivesPerUser: 5}
+	cfg.Driver.LocalStorage = localstorage.Config{Path: filepath.Join(root, "volumes")}
+	return openCatalog(filepath.Join(root, "users"), cfg, make([]byte, 32))
+}
+
 func TestStoreUserLifecycle(t *testing.T) {
-	store, err := OpenUserStore(filepath.Join(t.TempDir(), "users"))
+	store, err := emptyStore(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,7 +114,7 @@ func TestStoreUserLifecycle(t *testing.T) {
 		t.Fatalf("삭제 후 이벤트 = %#v, %d, %v", events, total, err)
 	}
 	stats, users, err := store.Stats()
-	if err != nil || stats.Items != 5 || stats.Size == 0 || users != 2 {
+	if err != nil || stats.Items != 13 || stats.Size == 0 || users != 2 {
 		t.Fatalf("시스템 DB 통계 = %#v, 사용자 = %d, %v", stats, users, err)
 	}
 	entries, total, err := store.ListSystemEntries(1, 10)
@@ -120,7 +129,7 @@ func TestStoreUserLifecycle(t *testing.T) {
 }
 
 func TestStoreClearEventsRollsBack(t *testing.T) {
-	store, err := OpenUserStore(filepath.Join(t.TempDir(), "users"))
+	store, err := emptyStore(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -146,7 +155,7 @@ func TestStoreClearEventsRollsBack(t *testing.T) {
 }
 
 func TestStoreUserLookupErrors(t *testing.T) {
-	store, err := OpenUserStore(filepath.Join(t.TempDir(), "users"))
+	store, err := emptyStore(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -192,7 +201,7 @@ func TestStoreUserLookupErrors(t *testing.T) {
 }
 
 func TestStoreSystemStatsAndPages(t *testing.T) {
-	store, err := OpenUserStore(filepath.Join(t.TempDir(), "users"))
+	store, err := emptyStore(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -3,7 +3,7 @@
 ## Architecture Overview
 
 govfs는 Fiber 기반 서버, Svelte 웹 UI, HTTP CLI로 구성된 다중 사용자 가상
-파일 시스템이다. 서버는 인증된 사용자마다 선택된 VFS 드라이버를 지연 생성하며,
+파일 시스템이다. 서버는 인증된 사용자마다 기본 드라이브를 지연 개방하며,
 파일 API와 SSE 이벤트를 사용자 UUID 범위로 격리한다.
 
 ```mermaid
@@ -13,18 +13,19 @@ flowchart TB
 
     subgraph Server["Fiber Server · internal/server"]
         API["Routes / Handlers"] --> Auth["JWT + Current User"]
-        Auth --> Users[("System BadgerDB\nusers · username index · audit events")]
+        Auth --> Users[("System BadgerDB\nusers · drives · audit events")]
         Auth --> DriveManager["DriveManager"]
         DriveManager --> Service["Request-scoped VfsService"]
         API --> SSE["User-scoped SSE Broker"]
     end
 
-    DriveManager --> AdminDrive[("BadgerDB or LocalStorage\ndrives/{admin UUID}")]
-    DriveManager --> UserDrive[("BadgerDB or LocalStorage\ndrives/{user UUID}")]
+    DriveManager --> AdminDrive[("Bolt, BadgerDB, LocalStorage\n{admin UUID}/{drive UUID}")]
+    DriveManager --> UserDrive[("Bolt, BadgerDB, LocalStorage\n{user UUID}/{drive UUID}")]
 ```
 
 서버 시작 흐름은 `cmd/govfs/main.go` → `internal/config.LoadWithViper` →
-`internal/server.Init` 순서다. `Init`은 시스템 사용자 DB와 최초 관리자를 준비하고
+`internal/server.New` 순서다. `govfs init`은 `server.Initialize`를 호출해 최초 설치를 준비한다.
+`server.New`는 기존 시스템 DB를 열고
 `DriveManager`를 생성한 뒤 라우트와 종료 훅을 등록한다
 (`internal/server/init.go`).
 
@@ -66,7 +67,7 @@ flowchart TB
 
 핵심 설정은 다음과 같다.
 
-- `server.auth.admin`: 시스템 DB가 비었을 때만 사용하는 최초 관리자 자격 증명
+- `server.auth.admin`: `govfs init`에서만 사용하는 최초 관리자 자격 증명
 - `server.auth.jwt`: JWT 서명 secret과 access token 만료 시간
 - `server.fiber.bodyLimit`: HTTP 요청 본문 최대 크기
 - `server.middlewares`: 관리자용 진단 endpoint 활성화 여부
@@ -75,16 +76,15 @@ flowchart TB
 - `vfs.driver.localstorage.path`: LocalStorage 사용자 드라이브 루트
 - `gcInterval`, `gcDiscardRatio`: 모든 사용자 BadgerDB에 공통 적용되는 GC 설정
 
-선택한 드라이버의 `path`가 `~/.govfs/drives`이면 시스템 DB는
-`~/.govfs/system/users`, 사용자 드라이브는 `~/.govfs/drives/{UUID}`에 열린다
-(`internal/server/init.go`, `internal/server/services/drives.go`).
+`system.path`는 각 드라이버 루트와 독립된 시스템 DB 경로다. `vfs.defaultDriver`는 신규 계정에 적용한다.
+`vfs.allowedDrivers`와 `vfs.maxDrivesPerUser`는 드라이브 생성을 제한한다
+(`internal/config/viper.go`, `internal/server/services/catalog.go`).
 
 ### Authentication and User Isolation
 
-시스템 BadgerDB는 사용자 레코드, 정규화된 사용자 이름 index, 최소 정보의 감사
-이벤트를 저장한다 (`internal/server/services/users.go`). 시스템 DB가 비어 있으면
-`server.auth.admin`으로 최초 관리자를 생성하며, 자격 증명이 없으면 서버 시작을
-거부한다.
+시스템 BadgerDB는 계정과 감사 이벤트, 드라이브 소유권·이름 인덱스·기본값을 저장한다.
+`govfs init`이 최초 관리자와 기본 드라이브를 만든다. 일반 기동에서는 기존 키와 스키마 버전을 확인한다
+(`internal/server/services/users.go`, `internal/server/services/catalog.go`).
 
 로그인은 bcrypt로 비밀번호를 확인하고 사용자 UUID와 세션 버전을 JWT에 기록한다.
 비밀번호 변경·관리자 초기화는 세션 버전을 증가시켜 기존 토큰을 무효화한다.
@@ -99,13 +99,13 @@ VFS와 Badger 라우트는 URL에서 사용자 ID를 받지 않는다. `withVFS`
 
 ### Storage Lifecycle
 
-`DriveManager`는 최초 요청 시 선택한 드라이버의 `path/{user UUID}`를 열고
+`DriveManager`는 기본 드라이브 UUID를 조회하고 `path/{user UUID}/{drive UUID}`의 저장소를 열어
 진행 중인 요청·스트림이 끝날 때까지 유지한다. 유휴 시간 초과와 로그아웃 시 닫는다. 동시 최초 접근과 드라이브 map은 mutex로 보호한다. 서버
 종료 훅은 열린 사용자 드라이브, 시스템 DB, 서버 로그를 닫는다
 (`internal/server/services/drives.go`, `internal/server/init.go`).
 
-서버는 `vfs.driver.type`에 따라 `drivers.New`로 BadgerDB 또는 LocalStorage를
-생성한다. 시스템 사용자 DB는 파일 드라이버 선택과 관계없이 BadgerDB를 사용한다.
+서버는 등록된 엔진에 따라 Bolt(`drive.db`), BadgerDB 또는 LocalStorage를 연다
+(`internal/server/services/drive_store.go`). 시스템 사용자 DB는 파일 드라이버 선택과 관계없이 BadgerDB를 사용한다.
 관리자 드라이브 사용량은 공통 `VFS.Tree` 결과의 item 수와 논리 크기로 계산한다.
 
 LocalStorage는 경로를 정규화하고 `os.Root`로 파일 접근을 드라이브 안에 제한한다.
@@ -152,8 +152,7 @@ CLI는 `govfs login`에서 서버 URL, 사용자 이름, 비밀번호를 입력�
   상세 조건은 `BENCHMARK.md`를 따른다.
 - `server.auth.jwt.secret`이 비어 있으면 실행 시 임의 값이 생성돼 재시작 후 기존
   token이 무효화된다. 운영 환경은 반드시 고정 secret을 제공해야 한다.
-- 시스템 DB 경로는 드라이브 루트의 형제 `system/users`로 파생되며 별도 설정할
-  수 없다.
+- 현재 파일 API는 기본 드라이브만 사용한다. [다중 드라이브 설계](docs/features/MULTI_DRIVE.md)의 이전 도구와 드라이브 선택 API는 구현 전이다.
 
 ## Updated Date
 

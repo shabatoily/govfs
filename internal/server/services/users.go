@@ -5,7 +5,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"strings"
 	"time"
 	"uuid"
@@ -13,7 +12,6 @@ import (
 	badgerdb "github.com/dgraph-io/badger/v4"
 	"github.com/goccy/go-json"
 	"github.com/shabatoily/govfs/internal/types"
-	driverbadger "github.com/shabatoily/govfs/pkg/drivers/badger"
 	"golang.org/x/crypto/bcrypt"
 )
 
@@ -58,16 +56,8 @@ type UserEvent struct {
 }
 
 type UserStore struct {
-	db *badgerdb.DB
-}
-
-func OpenUserStore(path string) (*UserStore, error) {
-	cfg := driverbadger.Config{Path: filepath.Clean(path)}
-	db, err := badgerdb.Open(cfg.Options())
-	if err != nil {
-		return nil, err
-	}
-	return &UserStore{db: db}, nil
+	Drives DriveStore
+	db     *badgerdb.DB
 }
 
 func (s *UserStore) Close() error {
@@ -88,6 +78,11 @@ func (s *UserStore) Create(username, password string, role types.Role) (User, er
 	}
 	now := time.Now().UTC()
 	user := User{ID: uuid.NewV4(), Username: username, PasswordHash: hash, Role: role, CreatedAt: now, UpdatedAt: now}
+	// 기본 드라이브를 준비한 뒤 사용자와 함께 등록한다.
+	drive, cleanup, err := s.Drives.prepare(user.ID, "내 드라이브", s.Drives.cfg.DefaultDriver)
+	if err != nil {
+		return User{}, err
+	}
 	err = s.db.Update(func(txn *badgerdb.Txn) error {
 		if _, getErr := txn.Get(usernameKey(username)); getErr == nil {
 			return ErrAlreadyExists
@@ -101,9 +96,15 @@ func (s *UserStore) Create(username, password string, role types.Role) (User, er
 		if setErr := txn.Set(userKey(user.ID), data); setErr != nil {
 			return setErr
 		}
-		return txn.Set(usernameKey(username), user.ID[:])
+		if err := txn.Set(usernameKey(username), user.ID[:]); err != nil {
+			return err
+		}
+		return registerDrive(txn, drive, true)
 	})
-	return user, err
+	if err != nil {
+		return User{}, errors.Join(err, cleanup())
+	}
+	return user, nil
 }
 
 func (s *UserStore) Authenticate(username, password string) (User, error) {

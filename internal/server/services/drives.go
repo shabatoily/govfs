@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"os"
-	"path/filepath"
 	"sync"
 	"time"
 	"uuid"
@@ -12,17 +11,18 @@ import (
 	"github.com/gofiber/fiber/v3/log"
 	vfs "github.com/shabatoily/govfs"
 	"github.com/shabatoily/govfs/internal/types"
-	"github.com/shabatoily/govfs/pkg/drivers"
 	driverbadger "github.com/shabatoily/govfs/pkg/drivers/badger"
 )
 
 // DriveManagerConfig는 사용자 드라이브의 생성과 수명주기를 설정합니다.
 type DriveManagerConfig struct {
-	Driver      drivers.Config
+	Resolve     func(uuid.UUID) (Drive, error)
+	Open        func(Drive) (vfs.VFS, error)
 	IdleTimeout time.Duration
 }
 
 type driveEntry struct {
+	owner          uuid.UUID
 	drive          vfs.VFS
 	lastUsed       time.Time
 	users          int
@@ -30,7 +30,8 @@ type driveEntry struct {
 }
 
 type DriveManager struct {
-	config      drivers.Config
+	resolve     func(uuid.UUID) (Drive, error)
+	open        func(Drive) (vfs.VFS, error)
 	drives      map[uuid.UUID]driveEntry
 	idleTimeout time.Duration
 	stop        chan struct{}
@@ -44,7 +45,8 @@ type DriveManager struct {
 
 func NewDriveManager(config DriveManagerConfig) *DriveManager {
 	m := &DriveManager{
-		config:      config.Driver,
+		resolve:     config.Resolve,
+		open:        config.Open,
 		drives:      make(map[uuid.UUID]driveEntry),
 		idleTimeout: config.IdleTimeout,
 		stop:        make(chan struct{}),
@@ -61,23 +63,34 @@ func NewDriveManager(config DriveManagerConfig) *DriveManager {
 func (m *DriveManager) Drive(userID uuid.UUID) (vfs.VFS, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.driveLocked(userID)
-}
-
-func (m *DriveManager) driveLocked(userID uuid.UUID) (vfs.VFS, error) {
-	if m.closed {
-		return nil, os.ErrClosed
-	}
-	if entry, ok := m.drives[userID]; ok {
-		entry.lastUsed = time.Now()
-		m.drives[userID] = entry
-		return entry.drive, nil
-	}
-	drive, err := m.open(userID)
+	d, err := m.defaultLocked(userID)
 	if err != nil {
 		return nil, err
 	}
-	m.drives[userID] = driveEntry{drive: drive, lastUsed: time.Now()}
+	return m.driveLocked(d)
+}
+
+func (m *DriveManager) defaultLocked(owner uuid.UUID) (Drive, error) {
+	if m.closed {
+		return Drive{}, os.ErrClosed
+	}
+	if m.resolve == nil || m.open == nil {
+		return Drive{}, errors.New("drive catalog is not configured")
+	}
+	return m.resolve(owner)
+}
+
+func (m *DriveManager) driveLocked(d Drive) (vfs.VFS, error) {
+	if entry, ok := m.drives[d.ID]; ok {
+		entry.lastUsed = time.Now()
+		m.drives[d.ID] = entry
+		return entry.drive, nil
+	}
+	drive, err := m.open(d)
+	if err != nil {
+		return nil, err
+	}
+	m.drives[d.ID] = driveEntry{owner: d.UserID, drive: drive, lastUsed: time.Now()}
 	return drive, nil
 }
 
@@ -86,11 +99,15 @@ func (m *DriveManager) driveLocked(userID uuid.UUID) (vfs.VFS, error) {
 func (m *DriveManager) Acquire(userID uuid.UUID) (vfs.VFS, func(), error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.acquireLocked(userID)
+	d, err := m.defaultLocked(userID)
+	if err != nil {
+		return nil, nil, err
+	}
+	return m.acquireLocked(d)
 }
 
-func (m *DriveManager) acquireLocked(userID uuid.UUID) (vfs.VFS, func(), error) {
-	drive, err := m.driveLocked(userID)
+func (m *DriveManager) acquireLocked(d Drive) (vfs.VFS, func(), error) {
+	drive, err := m.driveLocked(d)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -98,14 +115,14 @@ func (m *DriveManager) acquireLocked(userID uuid.UUID) (vfs.VFS, func(), error) 
 		m.drained = make(chan struct{})
 	}
 	m.active++
-	entry := m.drives[userID]
+	entry := m.drives[d.ID]
 	entry.users++
-	m.drives[userID] = entry
+	m.drives[d.ID] = entry
 	var once sync.Once
-	return drive, func() { once.Do(func() { m.release(userID) }) }, nil
+	return drive, func() { once.Do(func() { m.release(d.ID) }) }, nil
 }
 
-func (m *DriveManager) release(userID uuid.UUID) {
+func (m *DriveManager) release(driveID uuid.UUID) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	defer func() {
@@ -114,33 +131,19 @@ func (m *DriveManager) release(userID uuid.UUID) {
 			close(m.drained)
 		}
 	}()
-	entry, ok := m.drives[userID]
+	entry, ok := m.drives[driveID]
 	if !ok {
 		return
 	}
 	entry.users--
 	entry.lastUsed = time.Now()
-	m.drives[userID] = entry
+	m.drives[driveID] = entry
 	if entry.users == 0 && entry.closeRequested {
-		delete(m.drives, userID)
+		delete(m.drives, driveID)
 		if err := entry.drive.Close(); err != nil {
 			log.Errorf("failed to close released drive: %v", err)
 		}
 	}
-}
-
-func (m *DriveManager) open(userID uuid.UUID) (vfs.VFS, error) {
-	config := m.config
-	switch config.Type {
-	case drivers.DriverTypeBadger:
-		config.Badger.Path = filepath.Join(config.Badger.Path, userID.String())
-		config.Badger.EncryptKey = nil
-	case drivers.DriverTypeBBolt:
-		config.BBolt.Path = filepath.Join(config.BBolt.Path, userID.String()+".db")
-	case drivers.DriverTypeLocalStorage:
-		config.LocalStorage.Path = filepath.Join(config.LocalStorage.Path, userID.String())
-	}
-	return drivers.New(&config)
 }
 
 func (m *DriveManager) OpenCount() int {
@@ -154,7 +157,7 @@ func (m *DriveManager) BadgerResources() ([]types.BadgerResourceRes, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	resources := make([]types.BadgerResourceRes, 0, len(m.drives))
-	for userID, entry := range m.drives {
+	for _, entry := range m.drives {
 		drive, ok := entry.drive.(*driverbadger.BadgerVFS)
 		if !ok {
 			continue
@@ -164,7 +167,7 @@ func (m *DriveManager) BadgerResources() ([]types.BadgerResourceRes, error) {
 			return nil, err
 		}
 		resources = append(resources, types.BadgerResourceRes{
-			UserID: userID, LSMSize: lsm, VlogSize: vlog,
+			UserID: entry.owner, LSMSize: lsm, VlogSize: vlog,
 			BlockCacheMaxCost: blockCache, IndexCacheMaxCost: indexCache,
 		})
 	}
@@ -173,13 +176,18 @@ func (m *DriveManager) BadgerResources() ([]types.BadgerResourceRes, error) {
 
 func (m *DriveManager) Stats(userID uuid.UUID) (types.StorageStatRes, bool, error) {
 	m.mu.Lock()
-	_, wasOpen := m.drives[userID]
-	drive, release, err := m.acquireLocked(userID)
+	d, err := m.defaultLocked(userID)
+	if err != nil {
+		m.mu.Unlock()
+		return types.StorageStatRes{}, false, err
+	}
+	_, wasOpen := m.drives[d.ID]
+	drive, release, err := m.acquireLocked(d)
 	if err == nil && !wasOpen {
 		// 통계 조회용 드라이브는 함께 사용하는 요청까지 끝나면 닫습니다.
-		entry := m.drives[userID]
+		entry := m.drives[d.ID]
 		entry.closeRequested = true
-		m.drives[userID] = entry
+		m.drives[d.ID] = entry
 	}
 	m.mu.Unlock()
 	if err != nil {
@@ -207,17 +215,20 @@ func (m *DriveManager) Stats(userID uuid.UUID) (types.StorageStatRes, bool, erro
 func (m *DriveManager) CloseDrive(userID uuid.UUID) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	entry, ok := m.drives[userID]
-	if !ok {
-		return nil
+	var result error
+	for id, entry := range m.drives {
+		if entry.owner != userID {
+			continue
+		}
+		if entry.users > 0 {
+			entry.closeRequested = true
+			m.drives[id] = entry
+			continue
+		}
+		delete(m.drives, id)
+		result = errors.Join(result, entry.drive.Close())
 	}
-	if entry.users > 0 {
-		entry.closeRequested = true
-		m.drives[userID] = entry
-		return nil
-	}
-	delete(m.drives, userID)
-	return entry.drive.Close()
+	return result
 }
 
 func (m *DriveManager) gc() {

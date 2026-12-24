@@ -3,10 +3,8 @@ package server
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"sync"
 	"time"
 
@@ -20,8 +18,6 @@ import (
 	"github.com/shabatoily/govfs/internal/server/handlers"
 	"github.com/shabatoily/govfs/internal/server/middlewares"
 	"github.com/shabatoily/govfs/internal/server/services"
-	"github.com/shabatoily/govfs/internal/types"
-	"github.com/shabatoily/govfs/pkg/drivers"
 	"github.com/shabatoily/govfs/pkg/drivers/badger"
 	vfsLog "github.com/shabatoily/govfs/pkg/log"
 	"github.com/shabatoily/govfs/webui"
@@ -45,53 +41,26 @@ type serverContext struct {
 	VFSLogger *vfsLog.Logger
 }
 
-// Init은 전체 설정을 읽어 VFS를 초기화하고 최종적으로 Fiber 애플리케이션 인스턴스를 반환합니다.
-func Init(cfg *config.Config) (*fiber.App, error) {
-	var driveRoot string
-	switch cfg.VFS.Driver.Type {
-	case drivers.DriverTypeBadger:
-		driveRoot = cfg.VFS.Driver.Badger.Path
-	case drivers.DriverTypeBBolt:
-		driveRoot = cfg.VFS.Driver.BBolt.Path
-	case drivers.DriverTypeLocalStorage:
-		driveRoot = cfg.VFS.Driver.LocalStorage.Path
-	default:
-		return nil, fmt.Errorf("unsupported VFS driver: %s", cfg.VFS.Driver.Type)
-	}
-	if driveRoot == "" {
-		return nil, fmt.Errorf("VFS driver path is required")
-	}
-	userStore, err := services.OpenUserStore(filepath.Join(filepath.Dir(driveRoot), "system", "users"))
-	if err != nil {
-		return nil, err
-	}
-	initialized := false
-	defer func() {
-		if !initialized {
-			_ = userStore.Close()
-		}
-	}()
-	list, err := userStore.List()
-	if err != nil {
-		return nil, err
-	}
-	if len(list) == 0 {
-		if cfg.Server.Auth.Admin.Username == "" || cfg.Server.Auth.Admin.Password == "" {
-			return nil, fmt.Errorf("initial admin credentials are required")
-		}
-		if _, err = userStore.Create(cfg.Server.Auth.Admin.Username, cfg.Server.Auth.Admin.Password, types.RoleAdmin); err != nil {
-			return nil, err
-		}
-	}
+// Initialize는 명시적인 새 설치에서만 호출한다.
+func Initialize(cfg *config.Config) error {
+	return services.InitializeCatalog(cfg.System.Path, cfg.VFS, cfg.Server.Auth.Admin)
+}
 
+// New는 기존 시스템 DB를 열고 요청을 처리할 Fiber 서버를 구성한다.
+func New(cfg *config.Config) (*fiber.App, error) {
 	vfsLogger, err := vfsLog.NewLogger(cfg.VFS.Logger)
 	if err != nil {
 		return nil, err
 	}
 	cfg.VFS.Driver.Badger.Logger = vfsLogger
 	cfg.VFS.Driver.LocalStorage.Logger = vfsLogger
+	userStore, err := services.OpenUserStore(cfg.System.Path, cfg.VFS)
+	if err != nil {
+		return nil, errors.Join(err, vfsLogger.Close())
+	}
 	drives := services.NewDriveManager(services.DriveManagerConfig{
-		Driver:      cfg.VFS.Driver,
+		Open:        userStore.Drives.Open,
+		Resolve:     userStore.Drives.Default,
 		IdleTimeout: cfg.VFS.IdleTimeout,
 	})
 
@@ -102,7 +71,6 @@ func Init(cfg *config.Config) (*fiber.App, error) {
 		VFSLogger: vfsLogger,
 	})
 
-	initialized = true
 	return server, nil
 }
 

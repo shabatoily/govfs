@@ -93,8 +93,12 @@ exp = "1h"
 bodyLimit = 104857600
 [server.webui]
 enabled = true
-[vfs.driver]
-type = %q
+[system]
+path = %q
+[vfs]
+defaultDriver = %q
+[vfs.driver.bbolt]
+path = %q
 [vfs.driver.badger]
 path = %q
 gcInterval = "5m"
@@ -103,8 +107,14 @@ gcDiscardRatio = 0.7
 path = %q
 [vfs.logger]
 path = %q
-`, port, filepath.Join(e.dir, "logs", "server.log"), filepath.Join(e.dir, "logs", "access.log"), e.password, e.secret, driver, filepath.Join(e.dir, "drives"), filepath.Join(e.dir, "drives"), filepath.Join(e.dir, "logs", "vfs.log"))
+`, port, filepath.Join(e.dir, "logs", "server.log"), filepath.Join(e.dir, "logs", "access.log"), e.password, e.secret, filepath.Join(e.dir, "system"), driver, filepath.Join(e.dir, "bolt"), filepath.Join(e.dir, "badger"), filepath.Join(e.dir, "local"), filepath.Join(e.dir, "logs", "vfs.log"))
 	write(t, filepath.Join(e.dir, "server.toml"), []byte(config))
+	initCmd := exec.CommandContext(t.Context(), filepath.Join(e.bin, "server"), "init", "--config", filepath.Join(e.dir, "server.toml"))
+	initCmd.Dir = e.dir
+	initCmd.Env = isolatedEnv()
+	if out, err := initCmd.CombinedOutput(); err != nil {
+		t.Fatalf("init: %v %s", err, out)
+	}
 	var cancel context.CancelFunc
 	e.ctx, cancel = context.WithCancel(context.Background())
 	t.Cleanup(func() {
@@ -134,7 +144,7 @@ func isolatedEnv() []string {
 	var env []string
 	for _, v := range os.Environ() {
 		key, _, _ := strings.Cut(v, "=")
-		if !strings.HasPrefix(key, "SERVER_") && !strings.HasPrefix(key, "VFS_") {
+		if !strings.HasPrefix(key, "SYSTEM_") && !strings.HasPrefix(key, "SERVER_") && !strings.HasPrefix(key, "VFS_") {
 			env = append(env, v)
 		}
 	}

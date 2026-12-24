@@ -325,7 +325,7 @@ func (e *environment) testRecovery(t *testing.T, root, driver string) {
 	for _, route := range []string{"/badger/keys", "/badger/stats"} {
 		t.Run("DRIVER-01"+route, func(t *testing.T) {
 			status, _, _ := e.request(t, "GET", route, nil, nil)
-			if driver == "badger" && status != 200 || driver == "localstorage" && status < 400 {
+			if driver == "badger" && status != 200 || driver != "badger" && status < 400 {
 				t.Fatalf("status=%d", status)
 			}
 		})

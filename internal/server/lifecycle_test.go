@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
-	"uuid"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/shabatoily/govfs/internal/config"
@@ -17,32 +16,44 @@ import (
 	"github.com/shabatoily/govfs/pkg/drivers"
 	"github.com/shabatoily/govfs/pkg/drivers/localstorage"
 	vfsLog "github.com/shabatoily/govfs/pkg/log"
+	"github.com/stretchr/testify/require"
 )
 
-func TestInitFailureClosesUserStore(t *testing.T) {
+func localConfig(t *testing.T) *config.Config {
 	root := t.TempDir()
-	cfg := &config.Config{VFS: config.VfsConfig{Driver: drivers.Config{
-		Type:         drivers.DriverTypeLocalStorage,
-		LocalStorage: localstorage.Config{Path: filepath.Join(root, "drives")},
-	}}}
-	if _, err := Init(cfg); err == nil {
-		t.Fatal("관리자 정보가 없으면 초기화에 실패해야 합니다")
-	}
-	users, err := services.OpenUserStore(filepath.Join(root, "system", "users"))
-	if err != nil {
-		t.Fatalf("초기화 실패 후 저장소 재열기: %v", err)
-	}
-	if err := users.Close(); err != nil {
-		t.Fatal(err)
-	}
+	cfg := &config.Config{}
+	cfg.System.Path = filepath.Join(root, "catalog")
+	cfg.Server.Auth.Admin = config.AdminConfig{Username: "admin", Password: "password"}
+	cfg.VFS.DefaultDriver = drivers.DriverTypeLocalStorage
+	cfg.VFS.AllowedDrivers = []drivers.DriverType{drivers.DriverTypeLocalStorage}
+	cfg.VFS.MaxDrivesPerUser = 5
+	cfg.VFS.Driver.LocalStorage = localstorage.Config{Path: filepath.Join(root, "drives")}
+	return cfg
+}
+
+func TestExplicitInitialization(t *testing.T) {
+	cfg := localConfig(t)
+	_, err := New(cfg)
+	require.ErrorIs(t, err, os.ErrNotExist)
+	require.NoDirExists(t, cfg.System.Path)
+	require.NoError(t, Initialize(cfg))
+	require.ErrorIs(t, Initialize(cfg), os.ErrExist)
+	users, err := services.OpenUserStore(cfg.System.Path, cfg.VFS)
+	require.NoError(t, err)
+	require.NoError(t, users.Close())
+}
+
+func initializedStore(t *testing.T) *services.UserStore {
+	cfg := localConfig(t)
+	require.NoError(t, Initialize(cfg))
+	users, err := services.OpenUserStore(cfg.System.Path, cfg.VFS)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = users.Close() })
+	return users
 }
 
 func TestShutdownKeepsUserStoreOpenUntilRequestCompletes(t *testing.T) {
-	users, err := services.OpenUserStore(filepath.Join(t.TempDir(), "users"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer users.Close()
+	users := initializedStore(t)
 	logger, err := vfsLog.NewLogger(vfsLog.Config{})
 	if err != nil {
 		t.Fatal(err)
@@ -114,24 +125,18 @@ func TestShutdownKeepsUserStoreOpenUntilRequestCompletes(t *testing.T) {
 }
 
 func TestShutdownKeepsResourcesOpenUntilAsyncDriveRelease(t *testing.T) {
-	root := t.TempDir()
-	users, err := services.OpenUserStore(filepath.Join(root, "users"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer users.Close()
+	users := initializedStore(t)
 	logger, err := vfsLog.NewLogger(vfsLog.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	cfg := &config.Config{}
 	cfg.SetContext(t.Context())
-	drives := services.NewDriveManager(services.DriveManagerConfig{Driver: drivers.Config{
-		Type:         drivers.DriverTypeLocalStorage,
-		LocalStorage: localstorage.Config{Path: filepath.Join(root, "drives")},
-	}})
+	drives := services.NewDriveManager(services.DriveManagerConfig{Open: users.Drives.Open, Resolve: users.Drives.Default})
 	app := initServer(serverContext{Config: cfg, Users: users, Drives: drives, VFSLogger: logger})
-	userID := uuid.NewV4()
+	admin, err := users.ByUsername("admin")
+	require.NoError(t, err)
+	userID := admin.ID
 	_, release, err := drives.Acquire(userID)
 	if err != nil {
 		t.Fatal(err)

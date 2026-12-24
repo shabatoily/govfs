@@ -31,26 +31,29 @@ route = false
 [server.webui]
 enabled = true
 
-[vfs]
-idleTimeout = "30m"
+[system]
+path = "~/.govfs/system/catalog"
 
-[vfs.driver]
-type = "badger"
+[vfs]
+defaultDriver = "bbolt"
+allowedDrivers = ["bbolt", "badger", "localstorage"]
+maxDrivesPerUser = 5
+idleTimeout = "30m"
 
 [vfs.driver.badger]
 # Badger 드라이브별 캐시 한도(MiB)
 cacheSize = 100
 blockCacheSize = 256
-path = "~/.govfs/drives"
+path = "~/.govfs/volumes/badger"
 encryptKeyRotateDuration = "24h"
 gcInterval = "5m"
 gcDiscardRatio = 0.7
 
-#[vfs.driver.localstorage]
-#path = "~/.govfs/drives"
+[vfs.driver.localstorage]
+path = "~/.govfs/volumes/localstorage"
 
-#[vfs.driver.bbolt]
-#path = "~/.govfs/drivers"
+[vfs.driver.bbolt]
+path = "~/.govfs/volumes/bbolt"
 #timeout = "1s"
 #initialMmapSize = 0
 #freelistType = "array"

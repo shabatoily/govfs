@@ -9,7 +9,6 @@ import (
 	"github.com/gofiber/fiber/v3"
 	fiberLog "github.com/gofiber/fiber/v3/log"
 	"github.com/shabatoily/govfs/pkg/drivers"
-	"github.com/shabatoily/govfs/pkg/drivers/badger"
 	vfsLog "github.com/shabatoily/govfs/pkg/log"
 )
 
@@ -81,13 +80,21 @@ type JWTConfig struct {
 
 // VfsConfig는 VFS에서 사용할 백업, 로깅 경로 및 실제 데이터를 저장할 드라이버를 설정합니다.
 type VfsConfig struct {
-	Driver      drivers.Config `json:"driver"`
-	Logger      vfsLog.Config  `json:"logger"`
-	IdleTimeout time.Duration  `json:"idleTimeout"`
+	DefaultDriver    drivers.DriverType   `json:"defaultDriver"`
+	AllowedDrivers   []drivers.DriverType `json:"allowedDrivers"`
+	MaxDrivesPerUser int                  `json:"maxDrivesPerUser"`
+	Driver           drivers.Config       `json:"driver"`
+	Logger           vfsLog.Config        `json:"logger"`
+	IdleTimeout      time.Duration        `json:"idleTimeout"`
+}
+
+type SystemConfig struct {
+	Path string `json:"path"`
 }
 
 // Config는 govfs 서비스 전체를 구성하는 최상위 설정 구조체입니다.
 type Config struct {
+	System SystemConfig    `json:"system"`
 	ctx    context.Context `json:"-"`
 	App    AppInfo         `json:"app"`
 	Server ServerConfig    `json:"server"`
@@ -112,12 +119,8 @@ var DefaultConfig = &Config{
 		Port: 3000,
 	},
 	VFS: VfsConfig{
-		IdleTimeout: 30 * time.Minute,
-		Driver: drivers.Config{
-			Type: drivers.DriverTypeBadger,
-			Badger: badger.Config{
-				Path: "./data",
-			},
-		},
+		IdleTimeout:      30 * time.Minute,
+		DefaultDriver:    drivers.DriverTypeBBolt,
+		MaxDrivesPerUser: 5,
 	},
 }
