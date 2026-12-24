@@ -64,7 +64,7 @@ func committedID(t *testing.T, db *BoltVFS) int {
 func TestBatchBoundaries(t *testing.T) {
 	db := openBatchDB(t, filepath.Join(t.TempDir(), "data.db"))
 	content := strings.Repeat("abcdefg", 2*batchBytes/7+2)
-	for _, n := range []int{batchBytes - 1, batchBytes, batchBytes + 1, 2*batchBytes + 1} {
+	for _, n := range []int{batchBytes - 1, batchBytes, batchBytes + 1, 2 * batchBytes, 2*batchBytes + 1} {
 		before := committedID(t, db)
 		meta, err := db.Create("/file", strings.NewReader(content[:n]))
 		require.NoError(t, err)
@@ -75,6 +75,21 @@ func TestBatchBoundaries(t *testing.T) {
 		require.NoError(t, db.Delete(meta.ID))
 		assertBlobs(t, db, 0, 0)
 	}
+}
+
+func TestBatchDirectoryCopyBoundary(t *testing.T) {
+	db := openBatchDB(t, filepath.Join(t.TempDir(), "data.db"))
+	dir, err := db.Mkdir("/dir")
+	require.NoError(t, err)
+	for _, name := range []string{"/dir/a", "/dir/b"} {
+		_, err := db.Create(name, io.LimitReader(zeroReader{}, batchBytes/2))
+		require.NoError(t, err)
+	}
+	before := committedID(t, db)
+	_, err = db.Copy(dir.ID, "/copy")
+	require.NoError(t, err)
+	require.Equal(t, before+1, committedID(t, db))
+	assertBlobs(t, db, 0, 4)
 }
 
 func TestBatchVisibilityAndConflicts(t *testing.T) {

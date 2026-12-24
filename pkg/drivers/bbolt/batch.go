@@ -14,9 +14,9 @@ import (
 )
 
 const (
-	// 16MiB 단위로 커밋해 쓰기 잠금 시간과 메모리 사용량을 제한한다.
-	batchChunks = 64
-	batchBytes  = batchChunks * chunkSize
+	// 저장 형식은 유지하고 한 트랜잭션에서 처리할 청크 수만 제한한다.
+	batchBytes  = 20 << 20
+	batchChunks = batchBytes / chunkSize
 )
 
 var (
