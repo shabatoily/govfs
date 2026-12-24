@@ -16,12 +16,14 @@ import (
 
 // DriveManagerConfig는 사용자 드라이브의 생성과 수명주기를 설정합니다.
 type DriveManagerConfig struct {
+	Catalog     *DriveStore
 	Resolve     func(uuid.UUID) (Drive, error)
 	Open        func(Drive) (vfs.VFS, error)
 	IdleTimeout time.Duration
 }
 
 type driveEntry struct {
+	closed         chan error
 	owner          uuid.UUID
 	drive          vfs.VFS
 	lastUsed       time.Time
@@ -30,6 +32,8 @@ type driveEntry struct {
 }
 
 type DriveManager struct {
+	catalog     *DriveStore
+	deleting    map[uuid.UUID]uuid.UUID
 	resolve     func(uuid.UUID) (Drive, error)
 	open        func(Drive) (vfs.VFS, error)
 	drives      map[uuid.UUID]driveEntry
@@ -44,7 +48,13 @@ type DriveManager struct {
 }
 
 func NewDriveManager(config DriveManagerConfig) *DriveManager {
+	if config.Catalog != nil {
+		config.Resolve = config.Catalog.Default
+		config.Open = config.Catalog.Open
+	}
 	m := &DriveManager{
+		catalog:     config.Catalog,
+		deleting:    make(map[uuid.UUID]uuid.UUID),
 		resolve:     config.Resolve,
 		open:        config.Open,
 		drives:      make(map[uuid.UUID]driveEntry),
@@ -63,25 +73,34 @@ func NewDriveManager(config DriveManagerConfig) *DriveManager {
 func (m *DriveManager) Drive(userID uuid.UUID) (vfs.VFS, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	d, err := m.defaultLocked(userID)
+	d, err := m.resolveLocked(userID, uuid.Nil())
 	if err != nil {
 		return nil, err
 	}
 	return m.driveLocked(d)
 }
 
-func (m *DriveManager) defaultLocked(owner uuid.UUID) (Drive, error) {
+func (m *DriveManager) resolveLocked(owner, id uuid.UUID) (Drive, error) {
 	if m.closed {
 		return Drive{}, os.ErrClosed
 	}
 	if m.resolve == nil || m.open == nil {
 		return Drive{}, errors.New("drive catalog is not configured")
 	}
+	if id != uuid.Nil() {
+		if m.catalog == nil {
+			return Drive{}, ErrNotFound
+		}
+		return m.catalog.Get(owner, id)
+	}
 	return m.resolve(owner)
 }
 
 func (m *DriveManager) driveLocked(d Drive) (vfs.VFS, error) {
 	if entry, ok := m.drives[d.ID]; ok {
+		if entry.owner != d.UserID {
+			return nil, ErrNotFound
+		}
 		entry.lastUsed = time.Now()
 		m.drives[d.ID] = entry
 		return entry.drive, nil
@@ -97,9 +116,14 @@ func (m *DriveManager) driveLocked(d Drive) (vfs.VFS, error) {
 // Acquire는 사용 중인 드라이브가 유휴 정리나 로그아웃으로 닫히지 않도록 유지합니다.
 // 반환된 release는 요청, 비동기 작업 또는 스트림이 끝날 때 호출해야 합니다.
 func (m *DriveManager) Acquire(userID uuid.UUID) (vfs.VFS, func(), error) {
+	return m.AcquireDrive(userID, uuid.Nil())
+}
+
+// AcquireDrive는 캐시 조회 전에도 소유권과 상태를 확인한다. 빈 UUID는 내부 기본값 선택에만 쓴다.
+func (m *DriveManager) AcquireDrive(userID, id uuid.UUID) (vfs.VFS, func(), error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	d, err := m.defaultLocked(userID)
+	d, err := m.resolveLocked(userID, id)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -140,7 +164,9 @@ func (m *DriveManager) release(driveID uuid.UUID) {
 	m.drives[driveID] = entry
 	if entry.users == 0 && entry.closeRequested {
 		delete(m.drives, driveID)
-		if err := entry.drive.Close(); err != nil {
+		if err := entry.drive.Close(); entry.closed != nil {
+			entry.closed <- err
+		} else if err != nil {
 			log.Errorf("failed to close released drive: %v", err)
 		}
 	}
@@ -175,8 +201,12 @@ func (m *DriveManager) BadgerResources() ([]types.BadgerResourceRes, error) {
 }
 
 func (m *DriveManager) Stats(userID uuid.UUID) (types.StorageStatRes, bool, error) {
+	return m.DriveStats(userID, uuid.Nil())
+}
+
+func (m *DriveManager) DriveStats(userID, id uuid.UUID) (types.StorageStatRes, bool, error) {
 	m.mu.Lock()
-	d, err := m.defaultLocked(userID)
+	d, err := m.resolveLocked(userID, id)
 	if err != nil {
 		m.mu.Unlock()
 		return types.StorageStatRes{}, false, err
@@ -291,6 +321,9 @@ func (m *DriveManager) CloseWithContext(ctx context.Context) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for id, entry := range m.drives {
+		if entry.closed != nil {
+			entry.closed <- os.ErrClosed
+		}
 		err = errors.Join(err, entry.drive.Close())
 		delete(m.drives, id)
 	}

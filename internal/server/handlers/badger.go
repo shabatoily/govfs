@@ -26,6 +26,7 @@ func NewBadgerHandler(bvfs *badger.BadgerVFS) *BadgerHandler {
 // @Success      200  {object}  types.BadgerKeyRes
 // @Failure      500  {string}  string
 // @Security     BearerAuth
+// @Param X-Drive-ID header string false "드라이브 UUID (생략 시 기본 드라이브)"
 // @Router       /badger/keys [get]
 func (h *BadgerHandler) AllKeys(ctx fiber.Ctx) error {
 	prefix := ctx.Query("prefix", "")
@@ -48,6 +49,7 @@ func (h *BadgerHandler) AllKeys(ctx fiber.Ctx) error {
 // @Success      200  {object}  types.BadgerStatRes
 // @Failure      500  {string}  string
 // @Security     BearerAuth
+// @Param X-Drive-ID header string false "드라이브 UUID (생략 시 기본 드라이브)"
 // @Router       /badger/stats [get]
 func (h *BadgerHandler) Stats(ctx fiber.Ctx) error {
 	stats, err := h.bvfs.Stats()
@@ -80,6 +82,7 @@ func (h *BadgerHandler) Stats(ctx fiber.Ctx) error {
 // @Failure      400  {string}  string
 // @Failure      500  {string}  string
 // @Security     BearerAuth
+// @Param X-Drive-ID header string false "드라이브 UUID (생략 시 기본 드라이브)"
 // @Router       /badger/rotate [post]
 func (h *BadgerHandler) Rotate(ctx fiber.Ctx) error {
 	req := new(types.RotateKeyReq)

@@ -195,7 +195,7 @@ govfs --config /path/to/config.toml service install
 초기화가 중단되면 기존 경로를 덮어쓰지 말고 내용을 확인하세요.
 시스템 DB와 각 엔진의 루트는 서로 겹치지 않아야 합니다.
 기본 엔진을 바꿔도 기존 드라이브에는 생성 시 선택한 엔진이 유지됩니다.
-현재 파일 API는 로그인한 사용자의 기본 드라이브를 사용합니다. 이후 사용자 관리는 관리자 API 또는 웹 UI에서 수행합니다.
+파일 API는 `X-Drive-ID` 헤더로 드라이브를 선택하며 생략하면 로그인한 사용자의 기본 드라이브를 사용합니다. 이후 사용자 관리는 관리자 API 또는 웹 UI에서 수행합니다.
 운영 환경에서는 재시작 후에도 기존 token을 검증할 수 있도록 JWT secret을 고정해야
 합니다.
 
@@ -382,8 +382,9 @@ CLI의 `mkdir -p`와 재귀 업로드는 부모 생성 완료를 기다린 뒤 �
 
 - `/auth`: 로그인, 로그아웃, 현재 사용자, 비밀번호 변경
 - `/admin`: 사용자, 서버 상태, 시스템 DB, 감사 이벤트 관리
-- `/vfs`: 사용자 파일과 backup/restore
-- `/badger`: Badger 사용자의 드라이브 통계와 키 rotation
+- `/drives`: [내 드라이브 관리](docs/features/MULTI_DRIVE.md#4-api와-클라이언트), 기본값 지정, 사용량 조회
+- `/vfs`: 선택한 드라이브의 파일과 backup/restore
+- `/badger`: 선택한 Badger 드라이브의 통계와 키 rotation
 - `/sse`: `GET /sse/subscribe`, `POST /sse/publish/:id?`, client 목록
 
 ## 바이너리 업데이트

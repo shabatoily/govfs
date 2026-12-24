@@ -3,7 +3,7 @@
 ## Architecture Overview
 
 govfs는 Fiber 기반 서버, Svelte 웹 UI, HTTP CLI로 구성된 다중 사용자 가상
-파일 시스템이다. 서버는 인증된 사용자마다 기본 드라이브를 지연 개방하며,
+파일 시스템이다. 서버는 인증된 사용자마다 선택한 드라이브를 지연 개방하며,
 파일 API와 SSE 이벤트를 사용자 UUID 범위로 격리한다.
 
 ```mermaid
@@ -94,18 +94,22 @@ flowchart TB
 (`internal/server/middlewares/auth.go`).
 
 VFS와 Badger 라우트는 URL에서 사용자 ID를 받지 않는다. `withVFS`와
-`withBadger`가 인증 컨텍스트의 UUID로 드라이브를 선택하므로 관리자도 다른
+`withBadger`는 인증된 사용자와 `X-Drive-ID`가 가리키는 드라이브의 소유자를 대조한다. 관리자도 다른
 사용자의 파일 드라이브에 접근하지 못한다 (`internal/server/init.go`).
 
 ### Storage Lifecycle
 
-`DriveManager`는 기본 드라이브 UUID를 조회하고 `path/{user UUID}/{drive UUID}`의 저장소를 열어
+`DriveManager`는 요청이 지정한 UUID 또는 헤더 생략 시 기본 드라이브 UUID를 조회하고 `path/{user UUID}/{drive UUID}`의 저장소를 열어
 진행 중인 요청·스트림이 끝날 때까지 유지한다. 유휴 시간 초과와 로그아웃 시 닫는다. 동시 최초 접근과 드라이브 map은 mutex로 보호한다. 서버
 종료 훅은 열린 사용자 드라이브, 시스템 DB, 서버 로그를 닫는다
 (`internal/server/services/drives.go`, `internal/server/init.go`).
 
 서버는 등록된 엔진에 따라 Bolt(`drive.db`), BadgerDB 또는 LocalStorage를 연다
 (`internal/server/services/drive_store.go`). 시스템 사용자 DB는 파일 드라이버 선택과 관계없이 BadgerDB를 사용한다.
+`/drives` 관리 API는 소유자별 목록, 생성, 이름 변경, 기본값, 통계와 삭제를 제공한다
+(`internal/server/handlers/drives.go`). 삭제는 `deleting` 상태를 기록하고 신규 획득을 차단한다.
+마지막 반납 후 저장소를 닫고 물리 경로와 인덱스를 차례로 제거한다. 중단된 삭제는 같은 ID로 재시도한다
+(`internal/server/services/drive_delete.go`).
 관리자 드라이브 사용량은 공통 `VFS.Tree` 결과의 item 수와 논리 크기로 계산한다.
 
 LocalStorage는 경로를 정규화하고 `os.Root`로 파일 접근을 드라이브 안에 제한한다.
@@ -152,9 +156,11 @@ CLI는 `govfs login`에서 서버 URL, 사용자 이름, 비밀번호를 입력�
   상세 조건은 `BENCHMARK.md`를 따른다.
 - `server.auth.jwt.secret`이 비어 있으면 실행 시 임의 값이 생성돼 재시작 후 기존
   token이 무효화된다. 운영 환경은 반드시 고정 secret을 제공해야 한다.
-- 현재 파일 API는 기본 드라이브만 사용한다. 기존 계정은 [일회성 스크립트](tools/register-drives/README.md)로 시스템 DB 복사본에 드라이브를 등록한다. `-copy`를 사용하면 등록 전에 저장소를 복사하고 검증한다. 드라이브 선택 API는 후속 작업이다.
+- 관리자 사용자별 통계는 기본 드라이브 기준이며 SSE 구독은 사용자 단위다. 기존 계정은 [일회성 스크립트](tools/register-drives/README.md)로 시스템 DB 복사본에 드라이브를 등록한다. `-copy`를 사용하면 등록 전에 저장소를 복사하고 검증한다. Web UI·CLI·MCP의 드라이브 선택은 후속 작업이다.
 
 ## Updated Date
+
+- 다중 드라이브 API 반영일 2026-12-24, 기준 커밋 `3dfcb10` 이후 `feature/multi-drive-api` 작업 트리
 
 - 최초 분석일: 2026-08-27
 - 감사 수정 반영일: 2026-10-13

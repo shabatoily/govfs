@@ -59,8 +59,7 @@ func New(cfg *config.Config) (*fiber.App, error) {
 		return nil, errors.Join(err, vfsLogger.Close())
 	}
 	drives := services.NewDriveManager(services.DriveManagerConfig{
-		Open:        userStore.Drives.Open,
-		Resolve:     userStore.Drives.Default,
+		Catalog:     &userStore.Drives,
 		IdleTimeout: cfg.VFS.IdleTimeout,
 	})
 
@@ -174,6 +173,11 @@ func registerRoutes(app *fiber.App, ctx serverContext) {
 		router.Get("/events", adminHandler.Events).Name("events")
 	}, "admin.")
 
+	app.Route("/drives", func(router fiber.Router) {
+		router.Use(jwtAuth, userAuth, middlewares.Audit(ctx.Users))
+		handlers.RegisterDriveRoutes(router, &ctx.Users.Drives, ctx.Drives)
+	}, "drives.")
+
 	// VFS 라우트 그룹 (SSE 알림 미들웨어 포함 가능성)
 	// 핸들러가 실행된 후 상태 변경을 알리기 위해 동작하도록 설계되었습니다.
 	// 라우팅 경로: /vfs/*
@@ -226,7 +230,7 @@ func withVFS(drives *services.DriveManager, broker *services.SSEBroker, handler 
 		if !ok {
 			return fiber.ErrUnauthorized
 		}
-		drive, release, err := drives.Acquire(user.ID)
+		drive, release, err := handlers.AcquireDrive(ctx, drives, user.ID)
 		if err != nil {
 			return err
 		}
@@ -242,7 +246,7 @@ func withBadger(drives *services.DriveManager, handler func(*handlers.BadgerHand
 		if !ok {
 			return fiber.ErrUnauthorized
 		}
-		drive, release, err := drives.Acquire(user.ID)
+		drive, release, err := handlers.AcquireDrive(ctx, drives, user.ID)
 		if err != nil {
 			return err
 		}

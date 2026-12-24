@@ -99,6 +99,11 @@ func (h *AdminHandler) UpdateUser(c fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
+	if user.Disabled {
+		if err := h.drives.CloseDrive(id); err != nil {
+			return err
+		}
+	}
 	return c.JSON(userResponse(user))
 }
 
