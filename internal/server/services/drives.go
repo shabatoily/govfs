@@ -23,6 +23,7 @@ type DriveManagerConfig struct {
 }
 
 type driveEntry struct {
+	mutations      *sync.Mutex
 	closed         chan error
 	owner          uuid.UUID
 	drive          vfs.VFS
@@ -109,7 +110,7 @@ func (m *DriveManager) driveLocked(d Drive) (vfs.VFS, error) {
 	if err != nil {
 		return nil, err
 	}
-	m.drives[d.ID] = driveEntry{owner: d.UserID, drive: drive, lastUsed: time.Now()}
+	m.drives[d.ID] = driveEntry{mutations: new(sync.Mutex), owner: d.UserID, drive: drive, lastUsed: time.Now()}
 	return drive, nil
 }
 
@@ -133,9 +134,10 @@ func (m *DriveManager) ResolveDrive(owner, id uuid.UUID) (Drive, error) {
 
 // DriveSelection은 획득한 저장소와 반납 함수, 실제 선택된 UUID를 함께 전달한다.
 type DriveSelection struct {
-	ID      uuid.UUID
-	VFS     vfs.VFS
-	Release func()
+	mutations *sync.Mutex
+	ID        uuid.UUID
+	VFS       vfs.VFS
+	Release   func()
 }
 
 func (m *DriveManager) AcquireSelected(owner, id uuid.UUID) (DriveSelection, error) {
@@ -149,7 +151,7 @@ func (m *DriveManager) AcquireSelected(owner, id uuid.UUID) (DriveSelection, err
 	if err != nil {
 		return DriveSelection{}, err
 	}
-	return DriveSelection{ID: d.ID, VFS: drive, Release: release}, nil
+	return DriveSelection{ID: d.ID, VFS: drive, Release: release, mutations: m.drives[d.ID].mutations}, nil
 }
 
 func (m *DriveManager) acquireLocked(d Drive) (vfs.VFS, func(), error) {
