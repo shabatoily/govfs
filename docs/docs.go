@@ -19,10 +19,83 @@ const docTemplate = `{
                 },
                 "type": "object"
             },
+            "drivers.DriverType": {
+                "enum": [
+                    "badger",
+                    "bbolt",
+                    "localstorage"
+                ],
+                "type": "string",
+                "x-enum-varnames": [
+                    "DriverTypeBadger",
+                    "DriverTypeBBolt",
+                    "DriverTypeLocalStorage"
+                ]
+            },
+            "handlers.CreateDriveReq": {
+                "properties": {
+                    "driver": {
+                        "$ref": "#/components/schemas/drivers.DriverType"
+                    },
+                    "name": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "handlers.DriveListRes": {
+                "properties": {
+                    "defaultDriveId": {
+                        "type": "string"
+                    },
+                    "drives": {
+                        "items": {
+                            "$ref": "#/components/schemas/services.Drive"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    }
+                },
+                "type": "object"
+            },
+            "handlers.RenameDriveReq": {
+                "properties": {
+                    "name": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
             "payload": {
                 "properties": {
                     "payload": {
                         "$ref": "#/components/schemas/types.TreeNodeRes"
+                    }
+                },
+                "type": "object"
+            },
+            "services.Drive": {
+                "properties": {
+                    "createdAt": {
+                        "type": "string"
+                    },
+                    "driver": {
+                        "$ref": "#/components/schemas/drivers.DriverType"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "name": {
+                        "type": "string"
+                    },
+                    "status": {
+                        "type": "string"
+                    },
+                    "updatedAt": {
+                        "type": "string"
+                    },
+                    "userId": {
+                        "type": "string"
                     }
                 },
                 "type": "object"
@@ -1448,6 +1521,14 @@ const docTemplate = `{
                         "schema": {
                             "type": "string"
                         }
+                    },
+                    {
+                        "description": "드라이브 UUID (생략 시 기본 드라이브)",
+                        "in": "header",
+                        "name": "X-Drive-ID",
+                        "schema": {
+                            "type": "string"
+                        }
                     }
                 ],
                 "responses": {
@@ -1486,6 +1567,16 @@ const docTemplate = `{
         "/badger/rotate": {
             "post": {
                 "description": "데이터베이스의 암호화 키를 교체(Rotate)합니다.",
+                "parameters": [
+                    {
+                        "description": "드라이브 UUID (생략 시 기본 드라이브)",
+                        "in": "header",
+                        "name": "X-Drive-ID",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
                 "requestBody": {
                     "content": {
                         "application/json": {
@@ -1545,6 +1636,16 @@ const docTemplate = `{
         "/badger/stats": {
             "get": {
                 "description": "DB 내의 메타, 블롭, 인덱스 별 통계를 조회합니다.",
+                "parameters": [
+                    {
+                        "description": "드라이브 UUID (생략 시 기본 드라이브)",
+                        "in": "header",
+                        "name": "X-Drive-ID",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
                 "responses": {
                     "200": {
                         "content": {
@@ -1575,6 +1676,592 @@ const docTemplate = `{
                 "summary": "DB 통계 조회",
                 "tags": [
                     "badger"
+                ]
+            }
+        },
+        "/drives": {
+            "get": {
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/handlers.DriveListRes"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "Bad Request"
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "Bad Request"
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "Bad Request"
+                    },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "Bad Request"
+                    },
+                    "500": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "Bad Request"
+                    }
+                },
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "summary": "내 드라이브 목록과 기본값 조회",
+                "tags": [
+                    "drives"
+                ]
+            },
+            "post": {
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/handlers.CreateDriveReq",
+                                "summary": "request",
+                                "description": "드라이브 정보"
+                            }
+                        }
+                    },
+                    "description": "드라이브 정보",
+                    "required": true
+                },
+                "responses": {
+                    "201": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/services.Drive"
+                                }
+                            }
+                        },
+                        "description": "Created"
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "Bad Request"
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "Bad Request"
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "Bad Request"
+                    },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "Bad Request"
+                    },
+                    "500": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "Bad Request"
+                    }
+                },
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "summary": "드라이브 생성",
+                "tags": [
+                    "drives"
+                ]
+            }
+        },
+        "/drives/{id}": {
+            "delete": {
+                "parameters": [
+                    {
+                        "description": "드라이브 UUID",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "Bad Request"
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "Bad Request"
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "Bad Request"
+                    },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "Bad Request"
+                    },
+                    "500": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "Bad Request"
+                    }
+                },
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "summary": "기본 드라이브를 제외한 드라이브와 모든 파일 삭제",
+                "tags": [
+                    "drives"
+                ]
+            },
+            "get": {
+                "parameters": [
+                    {
+                        "description": "드라이브 UUID",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/services.Drive"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "Bad Request"
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "Bad Request"
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "Bad Request"
+                    },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "Bad Request"
+                    },
+                    "500": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "Bad Request"
+                    }
+                },
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "summary": "드라이브 조회",
+                "tags": [
+                    "drives"
+                ]
+            },
+            "patch": {
+                "parameters": [
+                    {
+                        "description": "드라이브 UUID",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/handlers.RenameDriveReq",
+                                "summary": "request",
+                                "description": "드라이브 정보"
+                            }
+                        }
+                    },
+                    "description": "드라이브 정보",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/services.Drive"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "Bad Request"
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "Bad Request"
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "Bad Request"
+                    },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "Bad Request"
+                    },
+                    "500": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "Bad Request"
+                    }
+                },
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "summary": "드라이브 이름 변경 (엔진 변경 불가)",
+                "tags": [
+                    "drives"
+                ]
+            }
+        },
+        "/drives/{id}/default": {
+            "put": {
+                "parameters": [
+                    {
+                        "description": "드라이브 UUID",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "Bad Request"
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "Bad Request"
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "Bad Request"
+                    },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "Bad Request"
+                    },
+                    "500": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "Bad Request"
+                    }
+                },
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "summary": "기본 드라이브 지정",
+                "tags": [
+                    "drives"
+                ]
+            }
+        },
+        "/drives/{id}/stats": {
+            "get": {
+                "parameters": [
+                    {
+                        "description": "드라이브 UUID",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/types.StorageStatRes"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "Bad Request"
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "Bad Request"
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "Bad Request"
+                    },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "Bad Request"
+                    },
+                    "500": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "Bad Request"
+                    }
+                },
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "summary": "드라이브별 항목 수와 사용량 조회",
+                "tags": [
+                    "drives"
                 ]
             }
         },
@@ -1717,6 +2404,14 @@ const docTemplate = `{
                             ],
                             "type": "string"
                         }
+                    },
+                    {
+                        "description": "드라이브 UUID (생략 시 기본 드라이브)",
+                        "in": "header",
+                        "name": "X-Drive-ID",
+                        "schema": {
+                            "type": "string"
+                        }
                     }
                 ],
                 "responses": {
@@ -1836,6 +2531,16 @@ const docTemplate = `{
             },
             "post": {
                 "description": "새로운 파일이나 디렉터리를 생성합니다.",
+                "parameters": [
+                    {
+                        "description": "드라이브 UUID (생략 시 기본 드라이브)",
+                        "in": "header",
+                        "name": "X-Drive-ID",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
                 "requestBody": {
                     "content": {
                         "multipart/form-data": {
@@ -1917,6 +2622,16 @@ const docTemplate = `{
         "/vfs/backup": {
             "post": {
                 "description": "전체 가상 파일 시스템의 데이터를 백업 파일(tar.gz)로 다운로드합니다.",
+                "parameters": [
+                    {
+                        "description": "드라이브 UUID (생략 시 기본 드라이브)",
+                        "in": "header",
+                        "name": "X-Drive-ID",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
                 "responses": {
                     "200": {
                         "content": {
@@ -1963,6 +2678,16 @@ const docTemplate = `{
         "/vfs/restore": {
             "post": {
                 "description": "업로드된 백업 파일을 통해 파일 시스템을 복구합니다.",
+                "parameters": [
+                    {
+                        "description": "드라이브 UUID (생략 시 기본 드라이브)",
+                        "in": "header",
+                        "name": "X-Drive-ID",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
                 "requestBody": {
                     "content": {
                         "multipart/form-data": {
@@ -2049,6 +2774,14 @@ const docTemplate = `{
                         "schema": {
                             "type": "string"
                         }
+                    },
+                    {
+                        "description": "드라이브 UUID (생략 시 기본 드라이브)",
+                        "in": "header",
+                        "name": "X-Drive-ID",
+                        "schema": {
+                            "type": "string"
+                        }
                     }
                 ],
                 "responses": {
@@ -2119,6 +2852,14 @@ const docTemplate = `{
                         "schema": {
                             "type": "string"
                         }
+                    },
+                    {
+                        "description": "드라이브 UUID (생략 시 기본 드라이브)",
+                        "in": "header",
+                        "name": "X-Drive-ID",
+                        "schema": {
+                            "type": "string"
+                        }
                     }
                 ],
                 "responses": {
@@ -2181,6 +2922,14 @@ const docTemplate = `{
                         "in": "path",
                         "name": "id",
                         "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "드라이브 UUID (생략 시 기본 드라이브)",
+                        "in": "header",
+                        "name": "X-Drive-ID",
                         "schema": {
                             "type": "string"
                         }
@@ -2276,6 +3025,14 @@ const docTemplate = `{
                         "name": "wait",
                         "schema": {
                             "type": "boolean"
+                        }
+                    },
+                    {
+                        "description": "드라이브 UUID (생략 시 기본 드라이브)",
+                        "in": "header",
+                        "name": "X-Drive-ID",
+                        "schema": {
+                            "type": "string"
                         }
                     }
                 ],
@@ -2375,6 +3132,14 @@ const docTemplate = `{
                         "schema": {
                             "type": "string"
                         }
+                    },
+                    {
+                        "description": "드라이브 UUID (생략 시 기본 드라이브)",
+                        "in": "header",
+                        "name": "X-Drive-ID",
+                        "schema": {
+                            "type": "string"
+                        }
                     }
                 ],
                 "requestBody": {
@@ -2452,6 +3217,14 @@ const docTemplate = `{
                         "in": "path",
                         "name": "id",
                         "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "드라이브 UUID (생략 시 기본 드라이브)",
+                        "in": "header",
+                        "name": "X-Drive-ID",
                         "schema": {
                             "type": "string"
                         }
@@ -2542,6 +3315,14 @@ const docTemplate = `{
                         "name": "wait",
                         "schema": {
                             "type": "boolean"
+                        }
+                    },
+                    {
+                        "description": "드라이브 UUID (생략 시 기본 드라이브)",
+                        "in": "header",
+                        "name": "X-Drive-ID",
+                        "schema": {
+                            "type": "string"
                         }
                     }
                 ],
@@ -2640,6 +3421,14 @@ const docTemplate = `{
                         "in": "path",
                         "name": "id",
                         "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "드라이브 UUID (생략 시 기본 드라이브)",
+                        "in": "header",
+                        "name": "X-Drive-ID",
                         "schema": {
                             "type": "string"
                         }
