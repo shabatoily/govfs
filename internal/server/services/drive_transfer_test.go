@@ -25,12 +25,21 @@ func TestTransferFileAcrossEngines(t *testing.T) {
 	manager := NewDriveManager(DriveManagerConfig{Catalog: &users.Drives})
 	defer manager.Close()
 	drives := make([]DriveSelection, 0, len(cfg.AllowedDrivers))
+	defer func() {
+		for _, selection := range drives {
+			selection.Release()
+		}
+	}()
 	for _, kind := range cfg.AllowedDrivers {
-		d, err := users.Drives.Create(admin.ID, string(kind), kind)
+		var d Drive
+		if kind == cfg.DefaultDriver {
+			d, err = users.Drives.Default(admin.ID)
+		} else {
+			d, err = users.Drives.Create(admin.ID, string(kind), kind)
+		}
 		require.NoError(t, err)
 		selection, err := manager.AcquireSelected(admin.ID, d.ID)
 		require.NoError(t, err)
-		t.Cleanup(selection.Release)
 		drives = append(drives, selection)
 	}
 	for i, src := range drives {
