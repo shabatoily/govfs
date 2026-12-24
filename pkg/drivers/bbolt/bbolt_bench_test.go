@@ -210,3 +210,36 @@ func BenchmarkBoltList(b *testing.B) {
 		})
 	}
 }
+
+// 원본 준비를 제외한 생성과 덮어쓰기 비용을 측정한다.
+func BenchmarkBoltLargeWrite(b *testing.B) {
+	const size = 100 << 20
+	for _, name := range []string{"Create", "Write"} {
+		b.Run(name, func(b *testing.B) {
+			db := openBenchDB(b)
+			var meta govfs.Meta
+			var err error
+			if name == "Write" {
+				meta, err = db.Create("/file", io.LimitReader(zeroReader{}, size))
+				require.NoError(b, err)
+			}
+			b.SetBytes(size)
+			b.ResetTimer()
+			for range b.N {
+				r := io.LimitReader(zeroReader{}, size)
+				if name == "Write" {
+					meta, err = db.Write(meta.ID, r)
+				} else {
+					meta, err = db.Create("/file", r)
+				}
+				b.StopTimer()
+				require.NoError(b, err)
+				require.Equal(b, int64(size), meta.Size)
+				if name == "Create" {
+					require.NoError(b, db.Delete(meta.ID))
+				}
+				b.StartTimer()
+			}
+		})
+	}
+}

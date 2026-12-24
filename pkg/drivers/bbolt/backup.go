@@ -84,7 +84,7 @@ func (fs *BoltVFS) Load(r io.Reader, _ int) error {
 	defer gz.Close()
 	tr := tar.NewReader(gz)
 	return fs.db.Update(func(tx *bolt.Tx) error {
-		for _, name := range [][]byte{metaBucket, indexBucket, dataBucket} {
+		for _, name := range [][]byte{metaBucket, indexBucket, dataBucket, pendingBucket} {
 			if err := tx.DeleteBucket(name); err != nil {
 				return err
 			}
