@@ -88,20 +88,54 @@ type BoltVFS struct {
 var _ vfs.VFS = (*BoltVFS)(nil)
 
 func New(cfg *Config) (*BoltVFS, error) {
+	return openDB(cfg, false)
+}
+
+// OpenExisting은 등록된 DB의 누락된 파일이나 버킷을 생성하지 않는다.
+func OpenExisting(cfg *Config) (*BoltVFS, error) {
+	return openDB(cfg, true)
+}
+
+func openDB(cfg *Config, existing bool) (*BoltVFS, error) {
 	if cfg == nil || strings.TrimSpace(cfg.Path) == "" {
 		return nil, vfs.ErrInvalidPath
 	}
 	if err := cfg.validate(); err != nil {
 		return nil, err
 	}
-	if err := os.MkdirAll(filepath.Dir(cfg.Path), dbDirMode); err != nil {
+	opts := cfg.Options()
+	if existing {
+		opts.OpenFile = func(name string, flag int, mode os.FileMode) (*os.File, error) {
+			f, err := os.OpenFile(name, flag&^os.O_CREATE, mode)
+			if err != nil {
+				return nil, err
+			}
+			info, err := f.Stat()
+			if err != nil || info.Size() == 0 {
+				return nil, errors.Join(errors.New("invalid existing bolt file"), err, f.Close())
+			}
+			return f, nil
+		}
+	} else if err := os.MkdirAll(filepath.Dir(cfg.Path), dbDirMode); err != nil {
 		return nil, err
 	}
-	db, err := bolt.Open(cfg.Path, defaultFileMode, cfg.Options())
+	db, err := bolt.Open(cfg.Path, defaultFileMode, opts)
 	if err != nil {
 		return nil, err
 	}
-	if err := db.Update(initBuckets); err != nil {
+	if existing {
+		err = db.View(func(tx *bolt.Tx) error {
+			for _, key := range [][]byte{metaBucket, indexBucket, dataBucket, pendingBucket} {
+				if tx.Bucket(key) == nil {
+					return fmt.Errorf("missing bolt bucket %q", key)
+				}
+			}
+			return nil
+		})
+	} else {
+		err = db.Update(initBuckets)
+	}
+	if err != nil {
 		return nil, errors.Join(err, db.Close())
 	}
 	fs := &BoltVFS{db: db}

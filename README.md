@@ -139,9 +139,8 @@ make build os=linux arch=amd64
 
 ## Server Setup
 
-> **신규 설치 전용** — 기존 단일 드라이브 서버는 이 버전으로 바로 전환할 수 없습니다.
-> 기존 설정과 데이터를 보존하고 [오프라인 이전 도구](docs/features/MULTI_DRIVE.md) 제공 전까지 기존 버전을 사용하세요.
-> `govfs init`은 데이터를 이전하지 않습니다.
+> **기존 단일 드라이브에서 이전할 때**는 서버를 중지하고 [일회성 이전 절차](docs/features/MULTI_DRIVE.md#6-기존-계정을-유지하는-일회성-이전)를 따르세요.
+> 기존 시스템 DB 복사본에 드라이브 정보를 등록한 뒤 사용자별 저장소를 직접 복사합니다. `govfs init`은 신규 설치에만 사용합니다.
 
 서버는 `-config`를 생략하면 `~/.govfs/config.toml`을 읽습니다. 저장소의 예시
 설정을 복사하고 최초 관리자와 JWT secret을 환경 변수로 제공합니다.

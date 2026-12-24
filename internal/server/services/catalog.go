@@ -132,7 +132,11 @@ func InitializeCatalog(path string, cfg config.VfsConfig, admin config.AdminConf
 	if _, err = users.Create(username, password, types.RoleAdmin); err != nil {
 		return err
 	}
-	return users.db.Update(func(tx *badgerdb.Txn) error { return tx.Set(schemaKey, []byte(schemaVersion)) })
+	return users.db.Update(CompleteCatalog)
+}
+
+func CompleteCatalog(tx *badgerdb.Txn) error {
+	return tx.Set(schemaKey, []byte(schemaVersion))
 }
 
 // OpenUserStore는 기존 키를 명시적으로 읽어 누락된 키가 자동 생성되지 않도록 한다.
@@ -140,7 +144,7 @@ func OpenUserStore(path string, cfg config.VfsConfig) (*UserStore, error) {
 	if err := validateCatalog(path, cfg); err != nil {
 		return nil, err
 	}
-	if err := checkBadgerFiles(path); err != nil {
+	if err := CheckBadgerFiles(path); err != nil {
 		return nil, fmt.Errorf("system catalog unavailable (use govfs init for a new installation): %w", err)
 	}
 	key, err := os.ReadFile(filepath.Join(path, badger.DefaultSecretFilename))
@@ -169,7 +173,7 @@ func OpenUserStore(path string, cfg config.VfsConfig) (*UserStore, error) {
 	return users, nil
 }
 
-func checkBadgerFiles(path string) error {
+func CheckBadgerFiles(path string) error {
 	for _, name := range []string{"MANIFEST", "KEYREGISTRY", badger.DefaultSecretFilename} {
 		if err := checkFile(filepath.Join(path, name)); err != nil {
 			return err
