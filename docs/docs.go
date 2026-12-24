@@ -145,6 +145,9 @@ const docTemplate = `{
                     "blockCacheMaxCost": {
                         "type": "integer"
                     },
+                    "driveId": {
+                        "type": "string"
+                    },
                     "indexCacheMaxCost": {
                         "type": "integer"
                     },
@@ -230,6 +233,29 @@ const docTemplate = `{
                     },
                     "username": {
                         "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "types.DriveUsageRes": {
+                "properties": {
+                    "driveId": {
+                        "type": "string"
+                    },
+                    "driver": {
+                        "type": "string"
+                    },
+                    "items": {
+                        "type": "integer"
+                    },
+                    "name": {
+                        "type": "string"
+                    },
+                    "open": {
+                        "type": "boolean"
+                    },
+                    "size": {
+                        "type": "integer"
                     }
                 },
                 "type": "object"
@@ -510,6 +536,13 @@ const docTemplate = `{
             },
             "types.UserDriveStatusRes": {
                 "properties": {
+                    "drives": {
+                        "items": {
+                            "$ref": "#/components/schemas/types.DriveUsageRes"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
                     "items": {
                         "type": "integer"
                     },
@@ -561,6 +594,9 @@ const docTemplate = `{
                         "type": "string"
                     },
                     "createdAt": {
+                        "type": "string"
+                    },
+                    "driveId": {
                         "type": "string"
                     },
                     "id": {
@@ -2268,6 +2304,24 @@ const docTemplate = `{
         "/sse/clients": {
             "get": {
                 "description": "연결된 모든 SSE 클라이언트의 정보를 반환합니다.",
+                "parameters": [
+                    {
+                        "description": "드라이브 UUID",
+                        "in": "header",
+                        "name": "X-Drive-ID",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "브라우저에서 사용할 드라이브 UUID",
+                        "in": "query",
+                        "name": "driveId",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
                 "responses": {
                     "200": {
                         "content": {
@@ -2300,6 +2354,22 @@ const docTemplate = `{
                         "in": "path",
                         "name": "id",
                         "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "드라이브 UUID",
+                        "in": "header",
+                        "name": "X-Drive-ID",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "브라우저에서 사용할 드라이브 UUID",
+                        "in": "query",
+                        "name": "driveId",
                         "schema": {
                             "type": "string"
                         }
@@ -2347,6 +2417,24 @@ const docTemplate = `{
         "/sse/subscribe": {
             "get": {
                 "description": "Server-Sent Events 스트림에 클라이언트를 구독시킵니다.",
+                "parameters": [
+                    {
+                        "description": "드라이브 UUID",
+                        "in": "header",
+                        "name": "X-Drive-ID",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "브라우저에서 사용할 드라이브 UUID",
+                        "in": "query",
+                        "name": "driveId",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
                 "responses": {
                     "200": {
                         "content": {

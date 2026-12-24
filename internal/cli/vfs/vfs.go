@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"uuid"
 
 	"github.com/goccy/go-json"
 	"github.com/jedib0t/go-pretty/v6/list"
@@ -75,7 +76,30 @@ func (h *Handler) Restore(restoreFile string) error {
 	}
 	defer f.Close()
 
-	err = h.client.VFS().Restore(h.cmd.Context(), f)
+	driveList, err := h.client.Drives(h.cmd.Context())
+	if err != nil {
+		return err
+	}
+	target := driveList.DefaultDriveID
+	if selected, _ := h.cmd.Flags().GetString("drive"); selected != "" {
+		target, err = uuid.Parse(selected)
+		if err != nil {
+			return err
+		}
+	}
+	for _, drive := range driveList.Drives {
+		if drive.ID != target || drive.Status != "ready" {
+			continue
+		}
+		h.client.SetDriveID(drive.ID)
+		h.cmd.PrintErrf("Restore target: %s (%s)\n", drive.Name, drive.ID)
+		return h.restoreToSelected(f, restoreFile)
+	}
+	return fmt.Errorf("restore target %s is unavailable", target)
+}
+
+func (h *Handler) restoreToSelected(f *os.File, restoreFile string) error {
+	err := h.client.VFS().Restore(h.cmd.Context(), f)
 	if err != nil {
 		return err
 	}

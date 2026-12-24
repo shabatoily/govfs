@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"uuid"
 
 	"github.com/pelletier/go-toml/v2"
 	vfs "github.com/shabatoily/govfs"
@@ -132,11 +133,30 @@ func NewRootCommand(appInfo config.AppInfo) *cobra.Command {
 		Version: appInfo.Version,
 	}
 
+	root.PersistentFlags().String("drive", "", "drive UUID for file commands and the MCP session")
 	root.PersistentFlags().StringP("config", "c", "", "base directory for session storage (default: home directory; uses .govfs/config)")
 
 	root.AddCommand(newInfoCommand(appInfo))
 
 	root.AddCommand(newLoginCommand())
+	root.AddCommand(&cobra.Command{
+		Use: "drives", Short: "List available drives and their UUIDs", Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			c, err := NewAuthenticatedClient(cmd)
+			if err != nil {
+				return err
+			}
+			list, err := c.Drives(cmd.Context())
+			if err != nil {
+				return err
+			}
+			cmd.Printf("Default drive: %s\n", list.DefaultDriveID)
+			for _, drive := range list.Drives {
+				cmd.Printf("%s  %s  %s  %s\n", drive.ID, drive.Driver, drive.Status, drive.Name)
+			}
+			return nil
+		},
+	})
 	root.AddCommand(newUpdateCommand(appInfo.Version))
 
 	return root
@@ -216,6 +236,13 @@ func NewAuthenticatedClient(cmd *cobra.Command) (*client.Client, error) {
 	c.SetToken(u.TokenInfo.Token)
 	if _, err := c.Auth().Me(cmd.Context()); err != nil {
 		return nil, fmt.Errorf("session invalid: run govfs login: %w", err)
+	}
+	if raw, _ := cmd.Flags().GetString("drive"); raw != "" || cmd.Flags().Changed("drive") {
+		id, err := uuid.Parse(raw)
+		if err != nil || id == uuid.Nil() {
+			return nil, errors.New("invalid --drive UUID")
+		}
+		c.SetDriveID(id)
 	}
 	return c, nil
 }

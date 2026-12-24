@@ -32,6 +32,8 @@ type SSEHandler struct {
 // @Success 200 {object} types.SSEMessage
 // @Failure 503 {string} string
 // @Security BearerAuth
+// @Param X-Drive-ID header string false "드라이브 UUID"
+// @Param driveId query string false "브라우저에서 사용할 드라이브 UUID"
 // @Router /sse/subscribe [get]
 func (h *SSEHandler) Subscribe(ctx fiber.Ctx) error {
 	user := userIDFromContext(ctx)
@@ -52,6 +54,7 @@ func (h *SSEHandler) Subscribe(ctx fiber.Ctx) error {
 	return ctx.SendStreamWriter(func(w *bufio.Writer) {
 		log.Debugf("SSE Stream started for client: %s", msgID)
 
+		defer h.broker.Unsubscribe(msgID)
 		ticker := time.NewTicker(heartbeatInterval)
 		defer ticker.Stop()
 
@@ -91,6 +94,8 @@ func (h *SSEHandler) Subscribe(ctx fiber.Ctx) error {
 // @Success 204
 // @Failure 400 {string} string
 // @Security BearerAuth
+// @Param X-Drive-ID header string false "드라이브 UUID"
+// @Param driveId query string false "브라우저에서 사용할 드라이브 UUID"
 // @Router /sse/publish/{id} [post]
 func (h *SSEHandler) Publish(ctx fiber.Ctx) error {
 	var metaData types.SSEMeta
@@ -126,6 +131,8 @@ func (h *SSEHandler) Publish(ctx fiber.Ctx) error {
 // @Produce json
 // @Success 200 {object} types.ClientList
 // @Security BearerAuth
+// @Param X-Drive-ID header string false "드라이브 UUID"
+// @Param driveId query string false "브라우저에서 사용할 드라이브 UUID"
 // @Router /sse/clients [get]
 func (h *SSEHandler) Clients(ctx fiber.Ctx) error {
 	return ctx.JSON(types.ClientList{
@@ -138,7 +145,14 @@ func NewSSEHandler(broker *services.SSEBroker) *SSEHandler {
 	return &SSEHandler{broker: broker}
 }
 
+type sseScopeKey struct{}
+
+var sseDriveScopeKey sseScopeKey
+
 func userIDFromContext(ctx fiber.Ctx) string {
+	if scope, ok := ctx.Locals(sseDriveScopeKey).(string); ok {
+		return scope
+	}
 	user, ok := middlewares.CurrentUser(ctx)
 	if !ok {
 		return ""

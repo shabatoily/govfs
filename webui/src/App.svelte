@@ -22,6 +22,12 @@
         !!appState.currentFile && isPreviewType(inferType(appState.currentFile.name)),
     );
 
+    function selectDrive(event: Event) {
+        const url = new URL(location.href);
+        url.searchParams.set("drive", (event.currentTarget as HTMLSelectElement).value);
+        location.assign(url);
+    }
+
     // Drag and Drop Logic
     let isDragging = $state(false);
 
@@ -100,8 +106,8 @@
 
         // Start SSE connection if logged in
         appState.checkAuth().then((loggedIn) => {
-            if (loggedIn) {
-                sseClient.connect();
+            if (loggedIn && appState.driveId) {
+                sseClient.connect(appState.driveId);
             }
         });
 
@@ -119,12 +125,26 @@
     </div>
 {:else if !appState.isLoggedIn}
     <Login />
-{:else}
+{:else if appState.driveError}
+    <div class="p-4" role="alert">
+        {appState.driveError}
+        <a href={location.pathname}>기본 드라이브 열기</a>
+        <button onclick={() => appState.logout()}>로그아웃</button>
+    </div>
+{:else if appState.driveId}
 <div class="bg-gray-900 text-gray-300 h-screen w-screen flex overflow-hidden">
     <!-- SideBar -->
     <Sidebar />
 
     <div class="flex-1 flex flex-col min-w-0">
+        <label class="p-2">
+            드라이브
+            <select value={appState.driveId} onchange={selectDrive}>
+                {#each appState.drives as drive (drive.id)}
+                    <option value={drive.id}>{drive.name} ({drive.driver})</option>
+                {/each}
+            </select>
+        </label>
         {#if appState.adminPage === "users"}
             <AdminUsers />
         {:else if appState.adminPage === "server"}

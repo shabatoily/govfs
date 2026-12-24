@@ -4,7 +4,7 @@
 
 govfs는 Fiber 기반 서버, Svelte 웹 UI, HTTP CLI로 구성된 다중 사용자 가상
 파일 시스템이다. 서버는 인증된 사용자마다 선택한 드라이브를 지연 개방하며,
-파일 API와 SSE 이벤트를 사용자 UUID 범위로 격리한다.
+파일 API와 SSE 이벤트를 사용자 UUID와 드라이브 UUID 범위로 격리한다.
 
 ```mermaid
 flowchart TB
@@ -156,7 +156,7 @@ CLI는 `govfs login`에서 서버 URL, 사용자 이름, 비밀번호를 입력�
   상세 조건은 `BENCHMARK.md`를 따른다.
 - `server.auth.jwt.secret`이 비어 있으면 실행 시 임의 값이 생성돼 재시작 후 기존
   token이 무효화된다. 운영 환경은 반드시 고정 secret을 제공해야 한다.
-- 관리자 사용자별 통계는 기본 드라이브 기준이며 SSE 구독은 사용자 단위다. 기존 계정은 [일회성 스크립트](tools/register-drives/README.md)로 시스템 DB 복사본에 드라이브를 등록한다. `-copy`를 사용하면 등록 전에 저장소를 복사하고 검증한다. Web UI·CLI·MCP의 드라이브 선택은 후속 작업이다.
+- 관리자 통계는 드라이브별 사용량과 사용자 합계를 제공한다. 기존 계정은 [일회성 스크립트](tools/register-drives/README.md)로 시스템 DB 복사본에 드라이브를 등록한다. `-copy`를 사용하면 등록 전에 저장소를 복사하고 검증한다.
 
 ## Updated Date
 

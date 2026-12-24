@@ -47,6 +47,7 @@ type UserUpdate struct {
 }
 
 type UserEvent struct {
+	DriveID   string    `json:"driveId,omitempty"`
 	ID        uuid.UUID `json:"id"`
 	UserID    uuid.UUID `json:"userId"`
 	Username  string    `json:"username"`
@@ -187,7 +188,7 @@ func (s *UserStore) List() ([]User, error) {
 	return users, err
 }
 
-func (s *UserStore) RecordEvent(user User, action string, status int) error {
+func (s *UserStore) RecordEvent(user User, action string, status int, drives ...string) error {
 	event := UserEvent{
 		ID:        uuid.NewV4(),
 		UserID:    user.ID,
@@ -195,6 +196,9 @@ func (s *UserStore) RecordEvent(user User, action string, status int) error {
 		Action:    action,
 		Status:    status,
 		CreatedAt: time.Now().UTC(),
+	}
+	if len(drives) > 0 {
+		event.DriveID = drives[0]
 	}
 	data, err := json.Marshal(event)
 	if err != nil {

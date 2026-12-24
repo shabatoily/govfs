@@ -17,7 +17,17 @@ export interface CurrentUser {
     role: 'admin' | 'user';
 }
 
+export interface Drive {
+    id: string;
+    name: string;
+    driver: string;
+    status: string;
+}
+
 export class AppState {
+    drives = $state<Drive[]>([]);
+    driveId = $state("");
+    driveError = $state("");
     selectedEntryId = $state<string | null>(null);
     currentPath = $state('/');
     currentFile = $state<FileInfo | null>(null);
@@ -44,6 +54,7 @@ export class AppState {
             });
             this.isLoggedIn = res.status === 200;
             this.currentUser = this.isLoggedIn ? await res.json() : null;
+            if (this.isLoggedIn) await this.loadDrives();
         } catch (e) {
             this.isLoggedIn = false;
             this.currentUser = null;
@@ -51,6 +62,25 @@ export class AppState {
             this.authInitialized = true;
         }
         return this.isLoggedIn;
+    }
+
+    async loadDrives() {
+        this.driveId = "";
+        this.driveError = "";
+        try {
+            const response = await fetch("/drives");
+            if (!response.ok) throw new Error("드라이브 목록을 불러오지 못했습니다.");
+            const { drives, defaultDriveId } = await response.json();
+            this.drives = drives.filter((drive: Drive) => drive.status === "ready");
+            const requested = new URLSearchParams(location.search).get("drive") ?? defaultDriveId;
+            if (!this.drives.some(drive => drive.id === requested)) {
+                this.driveError = "선택한 드라이브를 사용할 수 없습니다.";
+                return;
+            }
+            this.driveId = requested;
+        } catch (err) {
+            this.driveError = err instanceof Error ? err.message : "드라이브 목록을 불러오지 못했습니다.";
+        }
     }
 
     async logout() {
@@ -62,6 +92,8 @@ export class AppState {
         });
         this.isLoggedIn = false;
         this.currentUser = null;
+        this.driveId = "";
+        this.clientId = null;
         this.selectedEntryId = null;
 		this.adminPage = null;
         sseClient.disconnect();

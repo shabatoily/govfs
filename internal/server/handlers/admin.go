@@ -165,15 +165,32 @@ func (h *AdminHandler) UserStatus(c fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
-	stats, wasOpen, err := h.drives.Stats(user.ID)
+	list, err := h.users.Drives.List(user.ID)
 	if err != nil {
 		return err
 	}
 	sseCount := h.broker.ClientCount(user.ID.String())
-	return c.JSON(types.UserDriveStatusRes{
-		UserID: user.ID, Username: user.Username, Open: wasOpen,
-		Online: sseCount > 0, SSECount: sseCount, Items: stats.Items, Size: stats.Size,
-	})
+	res := types.UserDriveStatusRes{
+		UserID: user.ID, Username: user.Username, Online: sseCount > 0, SSECount: sseCount,
+		Drives: make([]types.DriveUsageRes, 0, len(list)),
+	}
+	for _, d := range list {
+		stats, open, err := h.drives.DriveStats(user.ID, d.ID)
+		if errors.Is(err, services.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		res.Drives = append(res.Drives, types.DriveUsageRes{
+			DriveID: d.ID, Name: d.Name,
+			Driver: string(d.Driver), Open: open, StorageStatRes: stats,
+		})
+		res.Open = res.Open || open
+		res.Items += stats.Items
+		res.Size += stats.Size
+	}
+	return c.JSON(res)
 }
 
 // Events는 사용자 이벤트를 페이지 단위로 반환합니다.

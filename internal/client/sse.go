@@ -37,7 +37,7 @@ func (c *SSEClient) Subscribe(ctx context.Context) (*client.Response, error) {
 // SubscribeEvents는 취소 가능한 SSE 연결을 열고 이벤트를 파싱합니다.
 func (c *SSEClient) SubscribeEvents(ctx context.Context) (*SSESubscription, error) {
 	c.mu.RLock()
-	serverURL, token := c.url, c.token
+	serverURL, token, driveID := c.url, c.token, c.driveID
 	c.mu.RUnlock()
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, serverURL+"/sse/subscribe", http.NoBody)
@@ -48,6 +48,9 @@ func (c *SSEClient) SubscribeEvents(ctx context.Context) (*SSESubscription, erro
 		req.Header.Set(fiber.HeaderAuthorization, "Bearer "+token)
 	}
 
+	if driveID != "" {
+		req.Header.Set("X-Drive-ID", driveID)
+	}
 	resp, err := http.DefaultClient.Do(req) //nolint:bodyclose // 스트림 종료 시 goroutine에서 닫습니다.
 	if err != nil {
 		return nil, err
@@ -66,6 +69,11 @@ func (c *SSEClient) SubscribeEvents(ctx context.Context) (*SSESubscription, erro
 	if first.Event != types.SSEEventSubscribe || first.ID == uuid.Nil() {
 		resp.Body.Close()
 		return nil, errors.New("invalid subscribe event")
+	}
+
+	if err := c.pinSubscriptionDrive(resp.Header.Get("X-Drive-ID"), driveID); err != nil {
+		resp.Body.Close()
+		return nil, err
 	}
 
 	events := make(chan types.SSEMessage)
@@ -133,13 +141,25 @@ func readSSEMessage(reader *bufio.Reader) (types.SSEMessage, error) {
 	}
 }
 
+func (c *SSEClient) pinSubscriptionDrive(selected, requested string) error {
+	if selected == "" {
+		return nil
+	}
+	id, err := uuid.Parse(selected)
+	if err != nil || id == uuid.Nil() || (requested != "" && selected != requested) {
+		return errors.New("invalid subscription drive")
+	}
+	c.SetDriveID(id)
+	return nil
+}
+
 // Publish는 특정 ID를 대상으로 SSE 이벤트를 발행합니다.
 func (c *SSEClient) Publish(ctx context.Context, id uuid.UUID, data map[string]any) error {
 	cfg, err := createJSONConfig(ctx, data)
 	if err != nil {
 		return err
 	}
-	res, err := c.c.Post("/sse/"+id.String()+"/publish", cfg)
+	res, err := c.c.Post("/sse/publish/"+id.String(), cfg)
 	if err != nil {
 		return err
 	}

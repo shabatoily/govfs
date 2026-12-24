@@ -35,7 +35,7 @@ export class SSEClient {
     /**
      * Connect to the SSE stream.
      */
-    public connect(): void {
+    public connect(driveId?: string): void {
         if (this.eventSource) {
             console.warn('SSEClient already connected');
             return;
@@ -43,7 +43,7 @@ export class SSEClient {
 
         console.log(`Connecting to SSE at ${this.url}`);
 
-        this.eventSource = new EventSource(this.url);
+        this.eventSource = new EventSource(driveId ? `${this.url}?driveId=${encodeURIComponent(driveId)}` : this.url);
 
         this.eventSource.onopen = (event) => {
             console.log('SSE connection opened:', event);
