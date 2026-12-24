@@ -2,19 +2,14 @@ package main
 
 import (
 	"bytes"
-	"crypto/sha256"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"uuid"
-
-	vfs "github.com/shabatoily/govfs"
 
 	db "github.com/dgraph-io/badger/v4"
 	"github.com/shabatoily/govfs/internal/config"
@@ -64,32 +59,19 @@ func legacy(t *testing.T, source string) (uuid.UUID, uuid.UUID) {
 	return a, b
 }
 
-func driveConfig(kind drivers.DriverType, path string) drivers.Config {
-	c := drivers.Config{Type: kind}
-	switch kind {
-	case drivers.DriverTypeBBolt:
-		c.BBolt.Path = path
-	case drivers.DriverTypeBadger:
-		c.Badger.Path = path
-	case drivers.DriverTypeLocalStorage:
-		c.LocalStorage.Path = path
-	}
-	return c
-}
-
 func TestRegister(t *testing.T) {
 	for _, kind := range engines {
 		t.Run(string(kind), func(t *testing.T) {
 			base := t.TempDir()
 			source, catalog := filepath.Join(base, "users"), filepath.Join(base, "catalog")
 			a, b := legacy(t, source)
-			_, err := register(source, source, kind)
+			_, err := register(source, source, kind, copyOptions{})
 			require.Error(t, err)
 			require.NoError(t, os.CopyFS(catalog, os.DirFS(source)))
-			drives, err := register(source, catalog, kind)
+			drives, err := register(source, catalog, kind, copyOptions{})
 			require.NoError(t, err)
 			require.Len(t, drives, 2)
-			_, err = register(source, catalog, kind)
+			_, err = register(source, catalog, kind, copyOptions{})
 			require.Error(t, err)
 			cfg := config.VfsConfig{
 				Driver:        driveConfig(kind, filepath.Join(base, "volumes")),
@@ -118,50 +100,6 @@ func TestRegister(t *testing.T) {
 			require.NoDirExists(t, filepath.Join(base, "volumes"))
 		})
 	}
-}
-
-// 파일 순서와 가상 루트는 엔진별로 다르므로 경로 순으로 실제 항목만 비교한다.
-func contents(drive vfs.VFS) (string, error) {
-	tree, err := drive.Tree(vfs.Root)
-	if err != nil {
-		return "", err
-	}
-	var files []vfs.Meta
-	for node := range tree.Walk() {
-		if node.Meta.Path != vfs.Root {
-			files = append(files, node.Meta)
-		}
-	}
-	slices.SortFunc(files, func(a, b vfs.Meta) int { return strings.Compare(a.Path, b.Path) })
-	h := sha256.New()
-	enc := json.NewEncoder(h)
-	for _, m := range files {
-		byID, err := drive.Stat(m.ID)
-		if err != nil {
-			return "", err
-		}
-		if byID.Path != m.Path || byID.Size != m.Size {
-			return "", fmt.Errorf("invalid file index: %s", m.ID)
-		}
-		if err := enc.Encode(m); err != nil {
-			return "", err
-		}
-		if m.IsDir {
-			continue
-		}
-		f, err := drive.Open(m.ID)
-		if err != nil {
-			return "", err
-		}
-		n, err := io.Copy(h, f)
-		if err := errors.Join(err, f.Close()); err != nil {
-			return "", err
-		}
-		if n != m.Size {
-			return "", fmt.Errorf("size mismatch: %s", m.ID)
-		}
-	}
-	return fmt.Sprintf("%x", h.Sum(nil)), nil
 }
 
 func seed(t *testing.T, cfg drivers.Config, sizes []int) (uuid.UUID, string) {

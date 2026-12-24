@@ -25,12 +25,16 @@ func main() {
 	source := flag.String("source", "", "Original system/users directory (never opened as a database)")
 	catalog := flag.String("catalog", "", "Offline copy of system/users")
 	driver := flag.String("driver", "", "Old vfs.driver.type (bbolt, badger, localstorage)")
+	var opts copyOptions
+	flag.BoolVar(&opts.enabled, "copy", false, "Copy and verify all drives before registration")
+	flag.StringVar(&opts.source, "source-root", "", "Old driver root (required with -copy)")
+	flag.StringVar(&opts.target, "target-root", "", "New, nonexistent driver root (required with -copy)")
 	flag.Parse()
 	if *source == "" || *catalog == "" || *driver == "" || flag.NArg() != 0 {
 		flag.Usage()
 		os.Exit(2)
 	}
-	drives, err := register(*source, *catalog, drivers.DriverType(*driver))
+	drives, err := register(*source, *catalog, drivers.DriverType(*driver), opts)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -75,11 +79,14 @@ func checkCopy(source, catalog string) error {
 	return nil
 }
 
-func register(source, catalog string, kind drivers.DriverType) ([]services.Drive, error) {
+func register(source, catalog string, kind drivers.DriverType, opts copyOptions) ([]services.Drive, error) {
 	switch kind {
 	case drivers.DriverTypeBBolt, drivers.DriverTypeBadger, drivers.DriverTypeLocalStorage:
 	default:
 		return nil, errors.New("unsupported driver")
+	}
+	if err := opts.validate(source, catalog); err != nil {
+		return nil, err
 	}
 	if err := checkCopy(source, catalog); err != nil {
 		return nil, err
@@ -97,12 +104,18 @@ func register(source, catalog string, kind drivers.DriverType) ([]services.Drive
 		return nil, err
 	}
 	var drives []services.Drive
+	err = store.View(func(tx *db.Txn) error {
+		var readErr error
+		drives, readErr = collect(tx, kind)
+		return readErr
+	})
+	if err == nil && opts.enabled {
+		err = opts.copyDrives(drives)
+	}
+	if err != nil {
+		return nil, errors.Join(err, store.Close())
+	}
 	err = store.Update(func(tx *db.Txn) error {
-		var err error
-		drives, err = collect(tx, kind)
-		if err != nil {
-			return err
-		}
 		for _, d := range drives {
 			if err := services.RegisterDrive(tx, d, true); err != nil {
 				return err

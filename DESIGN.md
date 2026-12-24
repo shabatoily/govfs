@@ -152,7 +152,7 @@ CLI는 `govfs login`에서 서버 URL, 사용자 이름, 비밀번호를 입력�
   상세 조건은 `BENCHMARK.md`를 따른다.
 - `server.auth.jwt.secret`이 비어 있으면 실행 시 임의 값이 생성돼 재시작 후 기존
   token이 무효화된다. 운영 환경은 반드시 고정 secret을 제공해야 한다.
-- 현재 파일 API는 기본 드라이브만 사용한다. 기존 계정은 [일회성 스크립트](tools/register-drives/main.go)로 시스템 DB 복사본에 드라이브를 등록한 후 [저장소를 직접 복사](docs/features/MULTI_DRIVE.md)해 이전한다. 드라이브 선택 API는 후속 작업이다.
+- 현재 파일 API는 기본 드라이브만 사용한다. 기존 계정은 [일회성 스크립트](tools/register-drives/README.md)로 시스템 DB 복사본에 드라이브를 등록한다. `-copy`를 사용하면 등록 전에 저장소를 복사하고 검증한다. 드라이브 선택 API는 후속 작업이다.
 
 ## Updated Date
 
