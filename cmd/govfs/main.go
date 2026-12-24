@@ -92,7 +92,7 @@ func (p *program) loadApp(ctx context.Context) (*fiber.App, string, error) {
 		return nil, "", err
 	}
 	cfg.SetContext(ctx)
-	app, err := server.Init(cfg)
+	app, err := server.New(cfg)
 	if err != nil {
 		return nil, "", err
 	}
@@ -134,6 +134,20 @@ func newRootCommand(appInfo config.AppInfo) *cobra.Command {
 		},
 	}
 
+	initCommand := &cobra.Command{
+		Use:   "init",
+		Short: "Initialize a new system catalog and first administrator",
+		Args:  cobra.NoArgs,
+		RunE: func(command *cobra.Command, _ []string) error {
+			cfg, err := config.LoadWithViper(prg.configPath, appInfo)
+			if err != nil {
+				return err
+			}
+			cfg.SetContext(command.Context())
+			return server.Initialize(cfg)
+		},
+	}
+
 	var root *cobra.Command
 	root = &cobra.Command{
 		Use:               appInfo.Name,
@@ -147,7 +161,7 @@ func newRootCommand(appInfo config.AppInfo) *cobra.Command {
 				return err
 			}
 			prg = &program{appInfo: appInfo, configPath: path}
-			if command == serveCommand || (command == root && service.Interactive()) {
+			if command == initCommand || command == serveCommand || (command == root && service.Interactive()) {
 				return nil
 			}
 			if command != root {
@@ -204,7 +218,7 @@ func newRootCommand(appInfo config.AppInfo) *cobra.Command {
 		},
 	})
 
-	root.AddCommand(serveCommand, serviceCommand)
+	root.AddCommand(initCommand, serveCommand, serviceCommand)
 	root.AddCommand(&cobra.Command{
 		Use:               "version",
 		Short:             "Show govfs version",

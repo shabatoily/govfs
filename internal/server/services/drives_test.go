@@ -19,11 +19,26 @@ import (
 	"github.com/shabatoily/govfs/pkg/drivers/localstorage"
 )
 
+type testDriveConfig struct {
+	Driver      drivers.Config
+	IdleTimeout time.Duration
+}
+
+func testManager(config testDriveConfig) *DriveManager {
+	return NewDriveManager(DriveManagerConfig{IdleTimeout: config.IdleTimeout, Resolve: func(id uuid.UUID) (Drive, error) { return Drive{ID: id, UserID: id, Driver: config.Driver.Type}, nil }, Open: func(d Drive) (vfs.VFS, error) {
+		cfg, _, err := d.storage(config.Driver)
+		if err != nil {
+			return nil, err
+		}
+		return drivers.New(&cfg)
+	}})
+}
+
 func TestDriveManagerSeparatesUsers(t *testing.T) {
 	for _, driverType := range []drivers.DriverType{drivers.DriverTypeBadger, drivers.DriverTypeBBolt, drivers.DriverTypeLocalStorage} {
 		t.Run(string(driverType), func(t *testing.T) {
 			root := filepath.Join(t.TempDir(), "drives")
-			manager := NewDriveManager(DriveManagerConfig{
+			manager := testManager(testDriveConfig{
 				Driver: drivers.Config{
 					Type:         driverType,
 					Badger:       badger.Config{Path: root},
@@ -71,7 +86,7 @@ func TestDriveManagerSeparatesUsers(t *testing.T) {
 }
 
 func TestDriveManagerClosesIdleDrive(t *testing.T) {
-	manager := NewDriveManager(DriveManagerConfig{
+	manager := testManager(testDriveConfig{
 		Driver: drivers.Config{
 			Type:         drivers.DriverTypeLocalStorage,
 			LocalStorage: localstorage.Config{Path: filepath.Join(t.TempDir(), "drives")},
@@ -92,7 +107,7 @@ func TestDriveManagerClosesIdleDrive(t *testing.T) {
 }
 
 func TestDriveManagerBadgerResources(t *testing.T) {
-	manager := NewDriveManager(DriveManagerConfig{
+	manager := testManager(testDriveConfig{
 		Driver: drivers.Config{
 			Type:   drivers.DriverTypeBadger,
 			Badger: badger.Config{Path: filepath.Join(t.TempDir(), "drives")},
@@ -117,7 +132,7 @@ func TestDriveManagerDoesNotReopenAfterClose(t *testing.T) {
 	for _, driverType := range []drivers.DriverType{drivers.DriverTypeBadger, drivers.DriverTypeLocalStorage} {
 		t.Run(string(driverType), func(t *testing.T) {
 			root := filepath.Join(t.TempDir(), "drives")
-			manager := NewDriveManager(DriveManagerConfig{Driver: drivers.Config{
+			manager := testManager(testDriveConfig{Driver: drivers.Config{
 				Type:         driverType,
 				Badger:       badger.Config{Path: root},
 				LocalStorage: localstorage.Config{Path: root},
@@ -146,7 +161,7 @@ func TestDriveManagerDoesNotReopenAfterClose(t *testing.T) {
 }
 
 func TestDriveManagerConcurrentCloseAndOpen(t *testing.T) {
-	manager := NewDriveManager(DriveManagerConfig{Driver: drivers.Config{
+	manager := testManager(testDriveConfig{Driver: drivers.Config{
 		Type:         drivers.DriverTypeLocalStorage,
 		LocalStorage: localstorage.Config{Path: filepath.Join(t.TempDir(), "drives")},
 	}, IdleTimeout: time.Millisecond})
@@ -177,7 +192,7 @@ func TestDriveManagerKeepsAcquiredDriveOpen(t *testing.T) {
 	for _, driverType := range []drivers.DriverType{drivers.DriverTypeBadger, drivers.DriverTypeLocalStorage} {
 		t.Run(string(driverType), func(t *testing.T) {
 			root := filepath.Join(t.TempDir(), "drives")
-			manager := NewDriveManager(DriveManagerConfig{Driver: drivers.Config{
+			manager := testManager(testDriveConfig{Driver: drivers.Config{
 				Type: driverType, Badger: badger.Config{Path: root}, LocalStorage: localstorage.Config{Path: root},
 			}, IdleTimeout: time.Hour})
 			t.Cleanup(func() { _ = manager.Close() })
@@ -216,7 +231,7 @@ func TestDriveManagerKeepsAcquiredDriveOpen(t *testing.T) {
 }
 
 func TestDriveManagerIdleTimeoutStartsAfterRelease(t *testing.T) {
-	manager := NewDriveManager(DriveManagerConfig{Driver: drivers.Config{
+	manager := testManager(testDriveConfig{Driver: drivers.Config{
 		Type:         drivers.DriverTypeLocalStorage,
 		LocalStorage: localstorage.Config{Path: filepath.Join(t.TempDir(), "drives")},
 	}, IdleTimeout: time.Hour})
@@ -237,7 +252,7 @@ func TestDriveManagerIdleTimeoutStartsAfterRelease(t *testing.T) {
 }
 
 func TestDriveManagerShutdownWaitsForRelease(t *testing.T) {
-	manager := NewDriveManager(DriveManagerConfig{Driver: drivers.Config{
+	manager := testManager(testDriveConfig{Driver: drivers.Config{
 		Type:         drivers.DriverTypeLocalStorage,
 		LocalStorage: localstorage.Config{Path: filepath.Join(t.TempDir(), "drives")},
 	}})
@@ -277,7 +292,7 @@ func TestDriveManagerShutdownWaitsForRelease(t *testing.T) {
 }
 
 func TestDriveManagerShutdownDeadline(t *testing.T) {
-	manager := NewDriveManager(DriveManagerConfig{Driver: drivers.Config{
+	manager := testManager(testDriveConfig{Driver: drivers.Config{
 		Type:         drivers.DriverTypeLocalStorage,
 		LocalStorage: localstorage.Config{Path: filepath.Join(t.TempDir(), "drives")},
 	}})
@@ -337,7 +352,7 @@ func TestDriveManagerStatsDoesNotBlockOtherUsers(t *testing.T) {
 			name = "failure"
 		}
 		t.Run(name, func(t *testing.T) {
-			manager := NewDriveManager(DriveManagerConfig{Driver: drivers.Config{
+			manager := testManager(testDriveConfig{Driver: drivers.Config{
 				Type:         drivers.DriverTypeLocalStorage,
 				LocalStorage: localstorage.Config{Path: filepath.Join(t.TempDir(), "drives")},
 			}})
@@ -346,7 +361,7 @@ func TestDriveManagerStatsDoesNotBlockOtherUsers(t *testing.T) {
 			var resumeOnce sync.Once
 			t.Cleanup(func() { resumeOnce.Do(func() { close(drive.resume) }) })
 			userID := uuid.NewV4()
-			manager.drives[userID] = driveEntry{drive: drive, lastUsed: time.Now()}
+			manager.drives[userID] = driveEntry{owner: userID, drive: drive, lastUsed: time.Now()}
 			result := make(chan error, 1)
 			go func() {
 				stats, wasOpen, err := manager.Stats(userID)

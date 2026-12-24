@@ -90,16 +90,19 @@ go build -o "$RUN_DIR/bin/govfs-cli" ./cmd/govfs-cli
 | `server.logger.path` | `RUN_DIR/badger/logs/server.log` |
 | `server.logger.accessLogPath` | `RUN_DIR/badger/logs/access.log` |
 | `server.webui.enabled` | `true` |
-| `vfs.driver.type` | `badger` |
+| `system.path` | `RUN_DIR/badger/system` |
+| `vfs.defaultDriver` | `badger` |
+| `vfs.driver.bbolt.path` | `RUN_DIR/badger/bolt` |
 | `vfs.driver.badger.path` | `RUN_DIR/badger/drives` |
-| `vfs.driver.localstorage.path` | `RUN_DIR/localstorage/drives` |
+| `vfs.driver.localstorage.path` | `RUN_DIR/badger/local` |
 | `vfs.logger.path` | `RUN_DIR/badger/logs/vfs.log` |
 
-경로는 TOML 저장 전에 실제 절대 경로로 치환한다. LocalStorage 실행은 드라이버와 로그 경로를 바꾼 별도 설정을 사용한다. 사용자 DB는 선택한 `drives`의 부모 아래 `system/users`에 생성되므로 부모 경로까지 분리해야 한다.
+경로는 TOML 저장 전에 실제 절대 경로로 치환한다. 엔진별로 시스템 DB, 모든 드라이브 루트, 로그 경로를 분리한다. 신규 설치에서만 init을 한 번 실행한다.
 
 `SERVER_AUTH_ADMIN_USERNAME`, `SERVER_AUTH_ADMIN_PASSWORD`, `SERVER_AUTH_JWT_SECRET`에 테스트 전용 값을 제공한다. 토큰·비밀번호는 보고서·명령 출력에 남기지 않는다. 서버는 현재 포트 전체 인터페이스에 바인딩하므로 노출되지 않는 로컬 환경에서 실행한다.
 
 ```sh
+"$RUN_DIR/bin/govfs-server" init --config "$RUN_DIR/badger/server.toml"
 "$RUN_DIR/bin/govfs-server" --config "$RUN_DIR/badger/server.toml"
 ```
 

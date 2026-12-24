@@ -1,13 +1,13 @@
 # govfs
 
 Go로 작성된 다중 사용자 가상 파일 시스템(VFS)입니다. Fiber 서버가 사용자별
-BadgerDB 또는 LocalStorage를 관리하고 REST API, SSE, Svelte 웹 UI와 CLI를
+Bolt, BadgerDB 또는 LocalStorage를 관리하고 REST API, SSE, Svelte 웹 UI와 CLI를
 제공합니다.
 
 ## 주요 기능
 
 - JWT 로그인과 관리자/일반 사용자 역할
-- 사용자 UUID별로 격리된 BadgerDB 또는 LocalStorage 드라이브
+- 사용자 UUID별로 격리된 Bolt, BadgerDB 또는 LocalStorage 드라이브
 - 파일 생성, 조회, 수정, 이동, 복사, 삭제와 Range Request
 - 사용자 범위 SSE 알림
 - 사용자 관리, 감사 이벤트, 서버·드라이브 상태 화면
@@ -21,12 +21,12 @@ CLI / Web UI
       │ HTTP + JWT / SSE
       ▼
 Fiber Server
-      ├── System DB: users, username index, audit events
+      ├── System DB: users, drives, defaults, audit events
       └── DriveManager
-            └── drives/{user UUID}: selected VFS driver
+            └── {driver root}/{user UUID}/{drive UUID}: default drive
 ```
 
-서버의 `vfs.driver.type`은 `badger`, `bbolt`, `localstorage`를 지원합니다. 자세한 구조는
+새 계정의 기본 저장 엔진을 정하는 `vfs.defaultDriver`는 `badger`, `bbolt`, `localstorage`를 지원합니다. 자세한 구조는
 [DESIGN.md](./DESIGN.md), 선택 기준은 [BENCHMARK.md](./BENCHMARK.md)를
 참조하세요. 암호화 키 rotation과 `/badger/*` 진단 API는 Badger 전용입니다.
 
@@ -139,6 +139,10 @@ make build os=linux arch=amd64
 
 ## Server Setup
 
+> **신규 설치 전용** — 기존 단일 드라이브 서버는 이 버전으로 바로 전환할 수 없습니다.
+> 기존 설정과 데이터를 보존하고 [오프라인 이전 도구](docs/features/MULTI_DRIVE.md) 제공 전까지 기존 버전을 사용하세요.
+> `govfs init`은 데이터를 이전하지 않습니다.
+
 서버는 `-config`를 생략하면 `~/.govfs/config.toml`을 읽습니다. 저장소의 예시
 설정을 복사하고 최초 관리자와 JWT secret을 환경 변수로 제공합니다.
 
@@ -150,6 +154,7 @@ export SERVER_AUTH_ADMIN_USERNAME=admin
 export SERVER_AUTH_ADMIN_PASSWORD='change-this-password'
 export SERVER_AUTH_JWT_SECRET='change-this-to-a-long-random-secret'
 
+go run ./cmd/govfs init  # 새 설치에서 한 번만 실행
 go run ./cmd/govfs serve
 ```
 
@@ -186,8 +191,12 @@ govfs --config /path/to/config.toml service install
 `SERVER_AUTH_ADMIN_PASSWORD`, `SERVER_AUTH_JWT_SECRET` 환경 변수가 저장됩니다. 환경
 변수를 변경한 경우 서비스를 제거한 뒤 다시 등록합니다.
 
-`server.auth.admin`은 시스템 DB가 비어 있을 때 최초 관리자 한 명을 만드는
-용도로만 사용됩니다. 이후 사용자 관리는 관리자 API 또는 웹 UI에서 수행합니다.
+`govfs init`은 아직 존재하지 않는 `system.path`에 암호화된 BadgerDB를 만들고
+`server.auth.admin`과 첫 기본 드라이브를 등록합니다. 일반 기동은 시스템 DB를 생성하지 않습니다.
+초기화가 중단되면 기존 경로를 덮어쓰지 말고 내용을 확인하세요.
+시스템 DB와 각 엔진의 루트는 서로 겹치지 않아야 합니다.
+기본 엔진을 바꿔도 기존 드라이브에는 생성 시 선택한 엔진이 유지됩니다.
+현재 파일 API는 로그인한 사용자의 기본 드라이브를 사용합니다. 이후 사용자 관리는 관리자 API 또는 웹 UI에서 수행합니다.
 운영 환경에서는 재시작 후에도 기존 token을 검증할 수 있도록 JWT secret을 고정해야
 합니다.
 
@@ -254,28 +263,29 @@ route = false
 [server.webui]
 enabled = true
 
+[system]
+path = "~/.govfs/system/catalog"
+
 [vfs]
+defaultDriver = "bbolt"
+allowedDrivers = ["bbolt", "badger", "localstorage"]
+maxDrivesPerUser = 5
 # 유휴 사용자 드라이브를 닫기까지의 시간. 생략하거나 0이면 기본값 30m
 idleTimeout = "30m"
-
-[vfs.driver]
-# badger, bbolt, localstorage
-type = "badger"
 
 [vfs.driver.badger]
 # 사용자 드라이브별 캐시 한도(MiB). 실제 메모리 점유량과는 다릅니다.
 cacheSize = 100
 blockCacheSize = 256
-# 사용자 DB: {path}/{user UUID}
-# 시스템 DB: {path의 상위 경로}/system/users
-path = "~/.govfs/drives"
+# 드라이브 경로: {path}/{user UUID}/{drive UUID}
+path = "~/.govfs/volumes/badger"
 encryptKeyRotateDuration = "24h"
 gcInterval = "5m"
 gcDiscardRatio = 0.7
 
 [vfs.driver.bbolt]
-# 사용자 DB 파일: {path}/{user UUID}.db
-path = "~/.govfs/drives"
+# 사용자 DB 파일: {path}/{user UUID}/{drive UUID}/drive.db
+path = "~/.govfs/volumes/bbolt"
 # DB 파일 잠금 대기 시간
 timeout = "1s"
 # 초기 메모리 매핑 크기(바이트). 0은 bbolt 기본값
@@ -287,8 +297,8 @@ freelistType = "array"
 noFreelistSync = false
 
 [vfs.driver.localstorage]
-# type = "localstorage"일 때 사용자 파일 루트
-path = "~/.govfs/drives"
+# LocalStorage 사용자 파일 루트
+path = "~/.govfs/volumes/localstorage"
 
 [vfs.logger]
 path = "~/.govfs/logs/vfs.log"
@@ -420,6 +430,9 @@ docker run --rm -p 3000:3000 \
   ghcr.io/shabatoily/govfs:latest
 ```
 
-Docker에서는 설정 파일과 선택한 드라이버의 `path`가 container 내부의 mount
+새 설치는 먼저 위와 같은 환경 변수와 마운트로 이미지 이름 뒤에 `init`을 붙여 한 번 실행합니다.
+Compose에서는 `docker compose run --rm govfs init`을 사용합니다.
+
+Docker에서는 설정 파일과 시스템 DB 및 각 드라이버의 `path`가 container 내부의 mount
 경로와 일치해야 합니다. 환경별 실행 예시는 `docker-compose.yml`과
 `docker-compose.dev.yml`을 참조하세요.

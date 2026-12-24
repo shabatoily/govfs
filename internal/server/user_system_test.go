@@ -18,7 +18,7 @@ import (
 	"github.com/shabatoily/govfs/pkg/drivers/localstorage"
 )
 
-func TestInitSupportsLocalStorage(t *testing.T) {
+func TestNewSupportsLocalStorage(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "drives")
 	cfg := &config.Config{
 		Server: config.ServerConfig{Auth: config.AuthConfig{
@@ -30,8 +30,15 @@ func TestInitSupportsLocalStorage(t *testing.T) {
 			LocalStorage: localstorage.Config{Path: root},
 		}},
 	}
+	cfg.System.Path = filepath.Join(t.TempDir(), "catalog")
+	cfg.VFS.DefaultDriver = cfg.VFS.Driver.Type
+	cfg.VFS.AllowedDrivers = []drivers.DriverType{cfg.VFS.DefaultDriver}
+	cfg.VFS.MaxDrivesPerUser = 5
 	cfg.SetContext(context.Background())
-	app, err := Init(cfg)
+	if err := Initialize(cfg); err != nil {
+		t.Fatal(err)
+	}
+	app, err := New(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,8 +154,15 @@ func TestUserSystemAdminBoundary(t *testing.T) {
 			Badger: badger.Config{Path: filepath.Join(t.TempDir(), "drives")},
 		}},
 	}
+	cfg.System.Path = filepath.Join(t.TempDir(), "catalog")
+	cfg.VFS.DefaultDriver = cfg.VFS.Driver.Type
+	cfg.VFS.AllowedDrivers = []drivers.DriverType{cfg.VFS.DefaultDriver}
+	cfg.VFS.MaxDrivesPerUser = 5
 	cfg.SetContext(context.Background())
-	app, err := Init(cfg)
+	if err := Initialize(cfg); err != nil {
+		t.Fatal(err)
+	}
+	app, err := New(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}

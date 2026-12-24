@@ -38,7 +38,7 @@ func TestVFSIdleTimeout(t *testing.T) {
 
 func TestBadgerCacheEnvironmentOverrideRequiresConfigKey(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.toml")
-	if err := os.WriteFile(path, []byte("[vfs.driver]\ntype = \"badger\"\n[vfs.driver.badger]\ncacheSize = 16\n"), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte("[vfs]\ndefaultDriver = \"badger\"\n[vfs.driver.badger]\ncacheSize = 16\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("VFS_DRIVER_BADGER_CACHESIZE", "24")
@@ -57,6 +57,7 @@ func TestResolveConfigExpandsHomePaths(t *testing.T) {
 	t.Setenv("HOME", home)
 
 	cfg := Config{}
+	cfg.System.Path = "~/.govfs/system/catalog"
 	cfg.Server.Logger.Path = "~/.govfs/logs/server.log"
 	cfg.Server.Logger.AccessLogPath = "~/.govfs/logs/access.log"
 	cfg.VFS.Logger.Path = "~/.govfs/logs/vfs.log"
@@ -70,6 +71,7 @@ func TestResolveConfigExpandsHomePaths(t *testing.T) {
 
 	wantRoot := filepath.Join(home, ".govfs")
 	paths := map[string]string{
+		cfg.System.Path:                  filepath.Join(wantRoot, "system", "catalog"),
 		cfg.Server.Logger.Path:           filepath.Join(wantRoot, "logs", "server.log"),
 		cfg.Server.Logger.AccessLogPath:  filepath.Join(wantRoot, "logs", "access.log"),
 		cfg.VFS.Logger.Path:              filepath.Join(wantRoot, "logs", "vfs.log"),
@@ -139,8 +141,8 @@ func TestResolveConfigRejectsInvalidLogDirectory(t *testing.T) {
 func TestBBoltTuningOptions(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.toml")
 	content := `
-[vfs.driver]
-type = "bbolt"
+[vfs]
+defaultDriver = "bbolt"
 
 [vfs.driver.bbolt]
 timeout = "2s"
@@ -185,5 +187,24 @@ secret = "${SERVER_AUTH_JWT_SECRET}"
 		cfg.Server.Auth.Admin.Password != "literal-$password" ||
 		cfg.Server.Auth.JWT.Secret != "config-secret" {
 		t.Fatal("unexpected authentication configuration")
+	}
+}
+
+func TestCatalogExampleConfig(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	for _, key := range []string{"SERVER_AUTH_ADMIN_USERNAME", "SERVER_AUTH_ADMIN_PASSWORD", "SERVER_AUTH_JWT_SECRET", "SYSTEM_PATH", "VFS_DEFAULTDRIVER", "VFS_ALLOWEDDRIVERS", "VFS_MAXDRIVESPERUSER", "SERVER_LOGGER_PATH", "SERVER_LOGGER_ACCESSLOGPATH", "VFS_LOGGER_PATH"} {
+		t.Setenv(key, "")
+	}
+	cfg, err := LoadWithViper(filepath.Join("..", "..", "config.toml"), AppInfo{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.System.Path != filepath.Join(home, ".govfs", "system", "catalog") || cfg.VFS.DefaultDriver != drivers.DriverTypeBBolt || len(cfg.VFS.AllowedDrivers) != 3 || cfg.VFS.MaxDrivesPerUser != 5 {
+		t.Fatal("unexpected catalog configuration")
+	}
+	if cfg.Server.Auth.Admin.Username != "" || cfg.Server.Auth.Admin.Password != "" || cfg.Server.Auth.JWT.Secret == "${SERVER_AUTH_JWT_SECRET}" {
+		t.Fatal("unresolved credentials")
 	}
 }

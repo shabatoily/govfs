@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	vfs "github.com/shabatoily/govfs"
+	"github.com/shabatoily/govfs/pkg/drivers"
 	"github.com/spf13/viper"
 )
 
@@ -66,6 +67,7 @@ func resolveConfig(cfg *Config) error {
 	}
 
 	paths := []*string{
+		&cfg.System.Path,
 		&cfg.Server.Logger.Path,
 		&cfg.Server.Logger.AccessLogPath,
 		&cfg.VFS.Logger.Path,
@@ -84,6 +86,16 @@ func resolveConfig(cfg *Config) error {
 	if cfg.Server.Fiber.AppName == "" {
 		cfg.Server.Fiber.AppName = cfg.App.Name + " " + cfg.App.Version
 	}
+	// 예시 설정의 미치환 환경 변수 이름을 실제 인증 정보로 쓰지 않는다.
+	for name, value := range map[string]*string{
+		"SERVER_AUTH_ADMIN_USERNAME": &cfg.Server.Auth.Admin.Username,
+		"SERVER_AUTH_ADMIN_PASSWORD": &cfg.Server.Auth.Admin.Password,
+		"SERVER_AUTH_JWT_SECRET":     &cfg.Server.Auth.JWT.Secret,
+	} {
+		if *value == "${"+name+"}" {
+			*value = ""
+		}
+	}
 	if cfg.Server.Auth.JWT.Secret == "" {
 		b := make([]byte, 32)
 		if _, err := rand.Read(b); err != nil {
@@ -101,8 +113,14 @@ func resolveConfig(cfg *Config) error {
 		}
 	}
 
-	if cfg.VFS.Driver.Type == "" {
-		cfg.VFS.Driver = DefaultConfig.VFS.Driver
+	if cfg.VFS.DefaultDriver == "" {
+		cfg.VFS.DefaultDriver = DefaultConfig.VFS.DefaultDriver
+	}
+	if cfg.VFS.AllowedDrivers == nil {
+		cfg.VFS.AllowedDrivers = []drivers.DriverType{cfg.VFS.DefaultDriver}
+	}
+	if cfg.VFS.MaxDrivesPerUser == 0 {
+		cfg.VFS.MaxDrivesPerUser = DefaultConfig.VFS.MaxDrivesPerUser
 	}
 	if cfg.VFS.Logger.Path != "" {
 		err := mkdirAll(cfg.VFS.Logger.Path)

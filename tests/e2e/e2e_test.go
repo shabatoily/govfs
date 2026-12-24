@@ -15,7 +15,7 @@ var (
 	enabled    = flag.Bool("e2e", false, "Run isolated live-server tests")
 	output     = flag.String("e2e-dir", "", "New artifact directory (default: temporary directory)")
 	fixtureDir = flag.String("e2e-fixtures", "", "Reuse fixtures and manifest.json from an earlier run directory")
-	drivers    = flag.String("e2e-drivers", "badger,localstorage", "Drivers to test sequentially")
+	drivers    = flag.String("e2e-drivers", "bbolt,badger,localstorage", "Drivers to test sequentially")
 )
 
 type fixture struct {
@@ -33,7 +33,7 @@ func TestE2E(t *testing.T) {
 	}
 	driverList := strings.Split(*drivers, ",")
 	for _, d := range driverList {
-		if d != "badger" && d != "localstorage" {
+		if d != "bbolt" && d != "badger" && d != "localstorage" {
 			t.Fatalf("invalid driver: %s", d)
 		}
 	}
