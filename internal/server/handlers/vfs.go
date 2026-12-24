@@ -18,6 +18,7 @@ import (
 )
 
 const headerXClientID = "X-Client-ID"
+const vfsDeleteAction = "vfs.delete"
 
 // VfsHandler는 가상 파일 시스템(VFS) 관련 HTTP 요청을 처리하는 핸들러입니다.
 type VfsHandler struct {
@@ -392,10 +393,10 @@ func (h *VfsHandler) Delete(ctx fiber.Ctx) error {
 	h.asyncExecute(ctx.Get(headerXClientID), func() (types.SSEMeta, error) {
 		meta, statErr := h.srv.Stat(parsedID)
 		if statErr != nil {
-			return types.SSEMeta{ID: parsedID, Action: "vfs.delete"}, statErr
+			return types.SSEMeta{ID: parsedID, Action: vfsDeleteAction}, statErr
 		}
 		err := h.srv.Delete(parsedID)
-		return types.SSEMeta{ID: parsedID, Path: meta.Path, Action: "vfs.delete"}, err
+		return types.SSEMeta{ID: parsedID, Path: meta.Path, Action: vfsDeleteAction}, err
 	})
 
 	return ctx.SendStatus(fiber.StatusAccepted)

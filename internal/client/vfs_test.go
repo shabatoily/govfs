@@ -256,6 +256,34 @@ func TestVFSClient_FileOps_Copy(t *testing.T) {
 	assert.NoError(t, err)
 }
 
+func TestVFSClient_Transfer(t *testing.T) {
+	sourceID, destinationID, fileID := uuid.NewV4(), uuid.NewV4(), uuid.NewV4()
+	want := types.DriveTransferRes{Destination: types.MetaRes{Meta: vfs.Meta{ID: uuid.NewV4(), Path: "/copied", Name: "copied"}, URL: "/vfs/copied"}, SourceRemoved: true}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, http.MethodPost, r.Method)
+		assert.Equal(t, "/vfs/"+fileID.String()+"/transfer", r.URL.Path)
+		assert.Equal(t, sourceID.String(), r.Header.Get("X-Drive-ID"))
+		var req types.DriveTransferReq
+		assert.NoError(t, json.NewDecoder(r.Body).Decode(&req))
+		assert.Equal(t, destinationID, req.DestinationDriveID)
+		assert.Equal(t, "/copied", req.DestinationPath)
+		assert.Equal(t, "move", req.Operation)
+		w.WriteHeader(http.StatusCreated)
+		assert.NoError(t, json.NewEncoder(w).Encode(want))
+	}))
+	defer server.Close()
+
+	c := client.New(server.URL)
+	c.SetDriveID(sourceID)
+	got, err := c.VFS().Transfer(context.Background(), fileID, types.DriveTransferReq{
+		DestinationDriveID: destinationID,
+		DestinationPath:    "/copied",
+		Operation:          "move",
+	})
+	require.NoError(t, err)
+	assert.Equal(t, want, got)
+}
+
 func TestVFSClient_FileOps_Delete(t *testing.T) {
 	id := uuid.NewV4()
 

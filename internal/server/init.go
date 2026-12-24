@@ -193,6 +193,7 @@ func registerRoutes(app *fiber.App, ctx serverContext) {
 		router.Put("/:id", withVFS(ctx.Drives, sseBroker, (*handlers.VfsHandler).Write)).Name("write")
 		router.Patch("/:id", withVFS(ctx.Drives, sseBroker, (*handlers.VfsHandler).Move)).Name("move")
 		router.Delete("/:id", withVFS(ctx.Drives, sseBroker, (*handlers.VfsHandler).Delete)).Name("delete")
+		router.Post("/:id/transfer", handlers.NewDriveTransferHandler(ctx.Drives, sseBroker)).Name("transfer")
 		router.Post("/:id/copy", withVFS(ctx.Drives, sseBroker, (*handlers.VfsHandler).Copy)).Name("copy")
 		router.Patch("/:id/comments", withVFS(ctx.Drives, sseBroker, (*handlers.VfsHandler).WriteComments)).Name("write-comments")
 	}, "vfs.")
@@ -235,7 +236,7 @@ func withVFS(drives *services.DriveManager, broker *services.SSEBroker, handler 
 		if err != nil {
 			return err
 		}
-		vfsHandler := handlers.NewVfsHandler(services.NewVfsService(selection.VFS, "/vfs"), broker,
+		vfsHandler := handlers.NewVfsHandler(services.NewVfsService(selection.FileSystem(), "/vfs"), broker,
 			selection.Release, handlers.DriveEventScope(user.ID, selection.ID))
 		defer vfsHandler.Close()
 		return handler(vfsHandler, ctx)

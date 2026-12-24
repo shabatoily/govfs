@@ -182,6 +182,28 @@ components:
         replaceId:
           type: string
       type: object
+    types.DriveTransferReq:
+      properties:
+        destinationDriveId:
+          type: string
+          format: uuid
+        destinationPath:
+          type: string
+        operation:
+          enum:
+          - copy
+          - move
+          type: string
+      type: object
+    types.DriveTransferRes:
+      properties:
+        destination:
+          $ref: '#/components/schemas/types.MetaRes'
+        sourceRemoved:
+          type: boolean
+        warning:
+          type: string
+      type: object
     types.LoginReq:
       properties:
         password:
@@ -2024,6 +2046,53 @@ paths:
       security:
       - BearerAuth: []
       summary: 복사
+      tags:
+      - vfs
+  /vfs/{id}/transfer:
+    post:
+      description: 파일을 다른 드라이브에 복사하거나 이동합니다. 디렉터리 전송은 지원하지 않습니다.
+      parameters:
+      - description: 원본 파일 UUID
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - description: 원본 드라이브 UUID (생략 시 기본 드라이브)
+        in: header
+        name: X-Drive-ID
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/types.DriveTransferReq'
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/types.DriveTransferRes'
+          description: 전송 완료
+        "400":
+          description: 잘못된 요청
+        "401":
+          description: 인증 필요
+        "404":
+          description: 드라이브 또는 파일 없음
+        "409":
+          description: 대상 경로 충돌 또는 원본 변경
+        "422":
+          description: 일반 파일만 전송 가능
+        "500":
+          description: 서버 오류
+      security:
+      - BearerAuth: []
+      summary: 다른 드라이브로 파일 복사 또는 이동
       tags:
       - vfs
   /vfs/{id}/stat:
