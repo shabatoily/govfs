@@ -158,7 +158,12 @@ func (s *DriveStore) Default(owner uuid.UUID) (Drive, error) {
 }
 
 func (s *DriveStore) Open(d Drive) (vfs.VFS, error) {
-	cfg, dir, err := d.storage(s.cfg.Driver)
+	return d.Open(s.cfg.Driver)
+}
+
+// Open은 등록 전 복제본 검증에도 동일한 경로와 기존 저장소 검사를 적용한다.
+func (d Drive) Open(roots drivers.Config) (vfs.VFS, error) {
+	cfg, dir, err := d.storage(roots)
 	if err != nil {
 		return nil, err
 	}
