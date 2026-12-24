@@ -62,6 +62,9 @@ func New(cfg *config.Config) (*fiber.App, error) {
 		Catalog:     &userStore.Drives,
 		IdleTimeout: cfg.VFS.IdleTimeout,
 	})
+	if err := drives.RecoverTransfers(context.Background()); err != nil {
+		log.Errorf("failed to recover drive transfers: %v", err)
+	}
 
 	server := initServer(serverContext{
 		Config:    cfg,

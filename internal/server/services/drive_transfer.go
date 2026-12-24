@@ -7,10 +7,12 @@ import (
 	"errors"
 	"io"
 	"path"
+	"sort"
 	"strings"
 	"sync"
 	"uuid"
 
+	"github.com/goccy/go-json"
 	vfs "github.com/shabatoily/govfs"
 )
 
@@ -19,6 +21,8 @@ var (
 	ErrTransferIntegrity = errors.New("copied file failed integrity verification")
 )
 
+const transferStagePrefix = ".govfs-transfer-"
+
 type FileTransfer struct {
 	ID   uuid.UUID
 	Path string
@@ -26,10 +30,11 @@ type FileTransfer struct {
 }
 
 type FileTransferResult struct {
-	SourcePath    string   `json:"-"`
-	Destination   vfs.Meta `json:"destination"`
-	SourceRemoved bool     `json:"sourceRemoved"`
-	Warning       string   `json:"warning,omitempty"`
+	TransferID    uuid.UUID `json:"transferId"`
+	SourcePath    string    `json:"-"`
+	Destination   vfs.Meta  `json:"destination"`
+	SourceRemoved bool      `json:"sourceRemoved"`
+	Warning       string    `json:"warning,omitempty"`
 }
 
 // FileSystem은 API 변경 작업을 드라이브 간 전송과 직렬화한다.
@@ -102,10 +107,11 @@ func (r transferReader) Read(p []byte) (int, error) {
 	return r.Reader.Read(p)
 }
 
-// TransferFile은 두 드라이브를 UUID 순서로 잠가 서로 반대 방향의 전송도 안전하게 처리한다.
+// TransferFile은 두 드라이브를 UUID 순서로 잠그고 저널을 사용해 전송을 복구한다.
 func (s DriveSelection) TransferFile(ctx context.Context, dst DriveSelection, req FileTransfer) (FileTransferResult, error) {
 	if s.ID == dst.ID || req.Path == vfs.Root || !path.IsAbs(req.Path) ||
-		path.Clean(req.Path) != req.Path || strings.ContainsAny(req.Path, "\\\x00") {
+		path.Clean(req.Path) != req.Path || strings.ContainsAny(req.Path, "\\\x00") ||
+		strings.HasPrefix(path.Base(req.Path), transferStagePrefix) {
 		return FileTransferResult{}, vfs.ErrInvalidPath
 	}
 	first, second := s, dst
@@ -117,68 +123,369 @@ func (s DriveSelection) TransferFile(ctx context.Context, dst DriveSelection, re
 	second.mutations.Lock()
 	defer second.mutations.Unlock()
 
-	result, err := s.copyFile(ctx, dst.VFS, req)
-	if err != nil || !req.Move {
-		return result, err
-	}
-	if err := s.VFS.Delete(req.ID); err != nil {
-		result.Warning = "destination copied; source deletion could not be confirmed"
-		return result, nil
-	}
-	result.SourceRemoved = true
-	return result, nil
+	return s.beginTransfer(ctx, dst, req)
 }
 
-func (s DriveSelection) copyFile(ctx context.Context, dst vfs.VFS, req FileTransfer) (result FileTransferResult, err error) {
-	before, err := s.VFS.Stat(req.ID)
+func (s DriveSelection) beginTransfer(ctx context.Context, dst DriveSelection, req FileTransfer) (FileTransferResult, error) {
+	root, tree, entries, err := transferSnapshot(s.VFS, req.ID)
 	if err != nil {
-		return result, err
+		return FileTransferResult{}, err
 	}
-	result.SourcePath = before.Path
-	if before.IsDir {
-		return result, vfs.ErrNotSupported
+	if root.Path == vfs.Root {
+		return FileTransferResult{}, vfs.ErrInvalidPath
 	}
-	if _, err := dst.StatByPath(req.Path); err == nil {
-		return result, vfs.ErrAlreadyExists
+	if _, err := dst.VFS.StatByPath(req.Path); err == nil {
+		return FileTransferResult{}, vfs.ErrAlreadyExists
 	} else if !errors.Is(err, vfs.ErrNotFound) {
-		return result, err
+		return FileTransferResult{}, err
 	}
-	src, err := s.VFS.Open(req.ID)
-	if err != nil {
-		return result, err
+
+	record := transferJournalRecord{
+		ID: uuid.NewV4(), OwnerID: s.owner, SourceDriveID: s.ID, DestinationID: dst.ID,
+		SourceID: req.ID, SourcePath: root.Path, DestinationPath: req.Path,
+		StagePath: path.Join(path.Dir(req.Path), transferStagePrefix+uuid.NewV4().String()),
+		Move:      req.Move, State: transferCopying,
 	}
-	defer src.Close()
-	hash := sha256.New()
-	stage := path.Join(path.Dir(req.Path), "govfs-transfer-"+uuid.NewV4().String())
-	temp, err := dst.Create(stage, io.TeeReader(transferReader{ctx, src}, hash))
-	if err != nil {
-		return result, err
-	}
-	defer func() {
-		if err != nil {
-			err = errors.Join(err, dst.Delete(temp.ID))
+	if s.transfers != nil {
+		if err := s.transfers.Create(record); err != nil {
+			return FileTransferResult{}, err
 		}
-	}()
-	if verifyErr := verifyTransfer(ctx, dst, temp, transferDigest{size: before.Size, hash: hash.Sum(nil)}); verifyErr != nil {
-		return result, verifyErr
 	}
-	if before.Comments != "" {
-		if _, err = dst.WriteComments(temp.ID, before.Comments); err != nil {
+
+	record, staged, err := s.stageTransfer(ctx, dst, record, tree, entries)
+	if err != nil {
+		if cleanupErr := deleteByPath(dst.VFS, record.StagePath); cleanupErr == nil {
+			if s.transfers != nil {
+				err = errors.Join(err, s.transfers.Delete(record.ID))
+			}
+		} else {
+			err = errors.Join(err, cleanupErr)
+		}
+		return FileTransferResult{TransferID: record.ID, SourcePath: record.SourcePath}, err
+	}
+	return s.finishTransfer(ctx, dst, record, staged)
+}
+
+func (s DriveSelection) stageTransfer(
+	ctx context.Context,
+	dst DriveSelection,
+	record transferJournalRecord,
+	tree *vfs.TreeNode,
+	entries []transferEntry,
+) (transferJournalRecord, vfs.Meta, error) {
+	manifest := make(map[uuid.UUID]int, len(entries))
+	for i := range entries {
+		manifest[entries[i].Meta.ID] = i
+	}
+	var root vfs.Meta
+	var err error
+	if tree == nil {
+		root, err = copyTransferFile(ctx, s.VFS, dst.VFS, record.SourceID, record.StagePath, &entries[0])
+	} else {
+		root, err = dst.VFS.Mkdir(record.StagePath)
+		if err == nil {
+			err = copyTransferComments(dst.VFS, root.ID, tree.Meta.Comments)
+		}
+		if err == nil {
+			err = copyTransferChildren(ctx, s.VFS, dst.VFS, tree, root.Path, manifest, entries)
+		}
+	}
+	if err != nil {
+		return record, vfs.Meta{}, err
+	}
+	record.StageID = root.ID
+	if s.transfers != nil {
+		if saveErr := s.transfers.Save(record); saveErr != nil {
+			return record, vfs.Meta{}, saveErr
+		}
+	}
+	_, _, currentEntries, err := transferSnapshot(s.VFS, record.SourceID)
+	if err != nil {
+		return record, vfs.Meta{}, err
+	}
+	if !sameTransferSnapshot(entries, currentEntries) {
+		return record, vfs.Meta{}, ErrSourceChanged
+	}
+	record.ManifestHash, err = transferManifestHash(entries)
+	if err != nil {
+		return record, vfs.Meta{}, err
+	}
+	record.State = transferReady
+	if s.transfers != nil {
+		if saveErr := s.transfers.Save(record); saveErr != nil {
+			return record, vfs.Meta{}, saveErr
+		}
+	}
+	return record, root, nil
+}
+
+func (s DriveSelection) finishTransfer(
+	ctx context.Context,
+	dst DriveSelection,
+	record transferJournalRecord,
+	staged vfs.Meta,
+) (FileTransferResult, error) {
+	result := FileTransferResult{TransferID: record.ID, SourcePath: record.SourcePath}
+	if path.Clean(staged.Path) == path.Clean(record.StagePath) {
+		published, err := s.publishTransfer(ctx, dst, record, staged)
+		if err != nil {
+			return result, err
+		}
+		staged = published
+	}
+	if path.Clean(staged.Path) != path.Clean(record.DestinationPath) {
+		return result, vfs.ErrInvalidPath
+	}
+	if err := verifyTransferTree(ctx, dst.VFS, staged.ID, record.ManifestHash); err != nil {
+		return result, err
+	}
+	record.State = transferPublished
+	if s.transfers != nil {
+		if err := s.transfers.Save(record); err != nil {
 			return result, err
 		}
 	}
-	after, err := s.VFS.Stat(req.ID)
+	result.Destination = staged
+	if record.Move {
+		return s.finishMove(ctx, record, result)
+	}
+	s.clearTransferJournal(record.ID, &result)
+	return result, nil
+}
+
+func (s DriveSelection) publishTransfer(
+	ctx context.Context,
+	dst DriveSelection,
+	record transferJournalRecord,
+	staged vfs.Meta,
+) (vfs.Meta, error) {
+	if err := verifyTransferTree(ctx, dst.VFS, staged.ID, record.ManifestHash); err != nil {
+		return vfs.Meta{}, err
+	}
+	if record.Move {
+		fingerprint, err := transferFingerprint(ctx, s.VFS, record.SourceID)
+		if err != nil {
+			return vfs.Meta{}, err
+		}
+		if !bytes.Equal(record.ManifestHash, fingerprint) {
+			return vfs.Meta{}, s.discardTransfer(dst, record, staged, ErrSourceChanged)
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return vfs.Meta{}, err
+	}
+	return dst.VFS.Move(staged.ID, record.DestinationPath, uuid.Nil())
+}
+
+func (s DriveSelection) finishMove(
+	ctx context.Context,
+	record transferJournalRecord,
+	result FileTransferResult,
+) (FileTransferResult, error) {
+	fingerprint, err := transferFingerprint(ctx, s.VFS, record.SourceID)
+	switch {
+	case errors.Is(err, vfs.ErrNotFound):
+		result.SourceRemoved = true
+	case err != nil:
+		result.Warning = "destination published; source removal is pending recovery"
+		return result, nil
+	case !bytes.Equal(record.ManifestHash, fingerprint):
+		record.State = transferAttention
+		if s.transfers != nil {
+			_ = s.transfers.Save(record)
+		}
+		result.Warning = "destination published; source changed and was preserved"
+		return result, nil
+	case ctx.Err() != nil:
+		result.Warning = "destination published; source removal is pending recovery"
+		return result, nil
+	case s.VFS.Delete(record.SourceID) != nil:
+		result.Warning = "destination copied; source deletion could not be confirmed"
+		return result, nil
+	default:
+		result.SourceRemoved = true
+	}
+	s.clearTransferJournal(record.ID, &result)
+	return result, nil
+}
+
+func (s DriveSelection) discardTransfer(dst DriveSelection, record transferJournalRecord, staged vfs.Meta, cause error) error {
+	if err := dst.VFS.Delete(staged.ID); err != nil {
+		return errors.Join(cause, err)
+	}
+	if s.transfers != nil {
+		return errors.Join(cause, s.transfers.Delete(record.ID))
+	}
+	return cause
+}
+
+func (s DriveSelection) clearTransferJournal(id uuid.UUID, result *FileTransferResult) {
+	if s.transfers != nil {
+		if err := s.transfers.Delete(id); err != nil {
+			result.Warning = "transfer completed; journal cleanup is pending recovery"
+		}
+	}
+}
+
+func transferSnapshot(fs vfs.VFS, id uuid.UUID) (vfs.Meta, *vfs.TreeNode, []transferEntry, error) {
+	root, err := fs.Stat(id)
 	if err != nil {
-		return result, err
+		return vfs.Meta{}, nil, nil, err
 	}
-	if before != after {
-		return result, ErrSourceChanged
+	if !root.IsDir {
+		return root, nil, []transferEntry{{Meta: root}}, nil
 	}
-	if contextErr := ctx.Err(); contextErr != nil {
-		return result, contextErr
+	tree, err := fs.Tree(root.Path)
+	if err != nil {
+		return vfs.Meta{}, nil, nil, err
 	}
-	result.Destination, err = dst.Move(temp.ID, req.Path, uuid.Nil())
-	return result, err
+	entries := make([]transferEntry, 0)
+	var visit func(*vfs.TreeNode)
+	visit = func(node *vfs.TreeNode) {
+		rel := strings.TrimPrefix(node.Meta.Path, strings.TrimSuffix(root.Path, "/"))
+		rel = strings.TrimPrefix(rel, "/")
+		entries = append(entries, transferEntry{Meta: node.Meta, RelativePath: rel})
+		for _, child := range node.Children {
+			visit(child)
+		}
+	}
+	visit(tree)
+	sort.Slice(entries, func(i, j int) bool { return entries[i].RelativePath < entries[j].RelativePath })
+	return root, tree, entries, nil
+}
+
+func sameTransferSnapshot(before, after []transferEntry) bool {
+	if len(before) != len(after) {
+		return false
+	}
+	for i := range before {
+		if before[i].RelativePath != after[i].RelativePath || before[i].Meta != after[i].Meta {
+			return false
+		}
+	}
+	return true
+}
+
+func copyTransferChildren(
+	ctx context.Context,
+	src, dst vfs.VFS,
+	node *vfs.TreeNode,
+	parent string,
+	manifest map[uuid.UUID]int,
+	entries []transferEntry,
+) error {
+	for _, child := range node.Children {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		destination := path.Join(parent, child.Meta.Name)
+		if child.Meta.IsDir {
+			meta, err := dst.Mkdir(destination)
+			if err != nil {
+				return err
+			}
+			if commentErr := copyTransferComments(dst, meta.ID, child.Meta.Comments); commentErr != nil {
+				return commentErr
+			}
+			if childErr := copyTransferChildren(ctx, src, dst, child, meta.Path, manifest, entries); childErr != nil {
+				return childErr
+			}
+			continue
+		}
+		index, ok := manifest[child.Meta.ID]
+		if !ok {
+			return vfs.ErrNotFound
+		}
+		if _, err := copyTransferFile(ctx, src, dst, child.Meta.ID, destination, &entries[index]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func copyTransferFile(ctx context.Context, src, dst vfs.VFS, id uuid.UUID, destination string, entry *transferEntry) (vfs.Meta, error) {
+	file, err := src.Open(id)
+	if err != nil {
+		return vfs.Meta{}, err
+	}
+	hash := sha256.New()
+	meta, createErr := dst.Create(destination, io.TeeReader(transferReader{ctx, file}, hash))
+	if closeErr := file.Close(); createErr != nil || closeErr != nil {
+		return vfs.Meta{}, errors.Join(createErr, closeErr)
+	}
+	if err = verifyTransfer(ctx, dst, meta, transferDigest{size: entry.Meta.Size, hash: hash.Sum(nil)}); err != nil {
+		return vfs.Meta{}, errors.Join(err, dst.Delete(meta.ID))
+	}
+	if err = copyTransferComments(dst, meta.ID, entry.Meta.Comments); err != nil {
+		return vfs.Meta{}, errors.Join(err, dst.Delete(meta.ID))
+	}
+	entry.SHA256 = hash.Sum(nil)
+	return meta, nil
+}
+
+func copyTransferComments(dst vfs.VFS, id uuid.UUID, comment string) error {
+	if comment == "" {
+		return nil
+	}
+	_, err := dst.WriteComments(id, comment)
+	return err
+}
+
+func transferFingerprint(ctx context.Context, fs vfs.VFS, id uuid.UUID) ([]byte, error) {
+	_, _, entries, err := transferSnapshot(fs, id)
+	if err != nil {
+		return nil, err
+	}
+	for i := range entries {
+		if entries[i].Meta.IsDir {
+			continue
+		}
+		file, err := fs.Open(entries[i].Meta.ID)
+		if err != nil {
+			return nil, err
+		}
+		hash := sha256.New()
+		n, err := io.Copy(hash, transferReader{ctx, file})
+		if closeErr := errors.Join(err, file.Close()); closeErr != nil {
+			return nil, closeErr
+		}
+		if n != entries[i].Meta.Size {
+			return nil, ErrTransferIntegrity
+		}
+		entries[i].SHA256 = hash.Sum(nil)
+	}
+	return transferManifestHash(entries)
+}
+
+func transferManifestHash(entries []transferEntry) ([]byte, error) {
+	sort.Slice(entries, func(i, j int) bool { return entries[i].RelativePath < entries[j].RelativePath })
+	hash := sha256.New()
+	for _, entry := range entries {
+		value, err := json.Marshal(struct {
+			Path     string `json:"path"`
+			IsDir    bool   `json:"isDir"`
+			Size     int64  `json:"size"`
+			Comments string `json:"comments"`
+			SHA256   []byte `json:"sha256,omitempty"`
+		}{entry.RelativePath, entry.Meta.IsDir, entry.Meta.Size, entry.Meta.Comments, entry.SHA256})
+		if err != nil {
+			return nil, err
+		}
+		_, _ = hash.Write(value)
+		_, _ = hash.Write([]byte{0})
+	}
+	return hash.Sum(nil), nil
+}
+
+func verifyTransferTree(ctx context.Context, fs vfs.VFS, id uuid.UUID, want []byte) error {
+	got, err := transferFingerprint(ctx, fs, id)
+	if err != nil {
+		return err
+	}
+	if !bytes.Equal(got, want) {
+		return ErrTransferIntegrity
+	}
+	return nil
 }
 
 type transferDigest struct {
@@ -200,4 +507,71 @@ func verifyTransfer(ctx context.Context, dst vfs.VFS, meta vfs.Meta, want transf
 		return ErrTransferIntegrity
 	}
 	return nil
+}
+
+// RecoverTransfers는 재시작 전에 저널에 남은 전송을 이어서 완료한다.
+func (m *DriveManager) RecoverTransfers(ctx context.Context) error {
+	if m.transfers == nil {
+		return nil
+	}
+	records, err := m.transfers.Pending()
+	if err != nil {
+		return err
+	}
+	var recoveryErr error
+	for _, record := range records {
+		source, err := m.AcquireSelected(record.OwnerID, record.SourceDriveID)
+		if err != nil {
+			recoveryErr = errors.Join(recoveryErr, err)
+			continue
+		}
+		destination, err := m.AcquireSelected(record.OwnerID, record.DestinationID)
+		if err != nil {
+			source.Release()
+			recoveryErr = errors.Join(recoveryErr, err)
+			continue
+		}
+		first, second := source, destination
+		if first.ID.String() > second.ID.String() {
+			first, second = second, first
+		}
+		first.mutations.Lock()
+		second.mutations.Lock()
+		switch record.State {
+		case transferCopying:
+			err = deleteByPath(destination.VFS, record.StagePath)
+			if err == nil {
+				err = m.transfers.Delete(record.ID)
+			}
+		case transferAttention:
+			err = ErrSourceChanged
+		case transferReady, transferPublished:
+			var staged vfs.Meta
+			staged, err = destination.VFS.Stat(record.StageID)
+			if err == nil {
+				_, err = source.finishTransfer(ctx, destination, record, staged)
+			}
+		default:
+			err = errors.New("invalid transfer journal state")
+		}
+		second.mutations.Unlock()
+		first.mutations.Unlock()
+		destination.Release()
+		source.Release()
+		if err != nil {
+			recoveryErr = errors.Join(recoveryErr, err)
+		}
+	}
+	return recoveryErr
+}
+
+func deleteByPath(fs vfs.VFS, p string) error {
+	meta, err := fs.StatByPath(p)
+	if errors.Is(err, vfs.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return fs.Delete(meta.ID)
 }

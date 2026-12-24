@@ -23,16 +23,16 @@ func NewDriveTransferHandler(manager *services.DriveManager, broker *services.SS
 	return h.transfer
 }
 
-// @Summary 다른 드라이브로 파일 복사 또는 이동
+// @Summary 다른 드라이브로 파일 또는 디렉터리 복사·이동
 // @Tags vfs
 // @Accept json
 // @Produce json
 // @Security BearerAuth
-// @Param X-Drive-ID header string false "원본 드라이브 UUID"
-// @Param id path string true "원본 파일 UUID"
+// @Param X-Drive-ID header string false "원본 드라이브 UUID (생략 시 기본 드라이브)"
+// @Param id path string true "원본 파일 또는 디렉터리 UUID"
 // @Param request body types.DriveTransferReq true "전송 정보"
 // @Success 201 {object} types.DriveTransferRes
-// @Failure 400,401,404,409,422,500 {string} string
+// @Failure 400,401,404,409,500 {string} string
 // @Router /vfs/{id}/transfer [post]
 func (h driveTransferHandler) transfer(c fiber.Ctx) error {
 	user, ok := middlewares.CurrentUser(c)
@@ -86,6 +86,7 @@ func (h driveTransferHandler) run(c fiber.Ctx, src, dst services.DriveSelection,
 		}, 0)
 	}
 	return c.Status(fiber.StatusCreated).JSON(types.DriveTransferRes{
+		TransferID:    result.TransferID,
 		Destination:   types.MetaRes{Meta: result.Destination, URL: "/vfs/" + result.Destination.ID.String()},
 		SourceRemoved: result.SourceRemoved,
 		Warning:       result.Warning,
