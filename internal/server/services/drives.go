@@ -46,6 +46,7 @@ type DriveManager struct {
 	closed      bool
 	active      int
 	drained     chan struct{}
+	transfers   *driveTransferJournal
 }
 
 func NewDriveManager(config DriveManagerConfig) *DriveManager {
@@ -62,6 +63,9 @@ func NewDriveManager(config DriveManagerConfig) *DriveManager {
 		idleTimeout: config.IdleTimeout,
 		stop:        make(chan struct{}),
 		drained:     make(chan struct{}),
+	}
+	if config.Catalog != nil {
+		m.transfers = newDriveTransferJournal(config.Catalog.db)
 	}
 	close(m.drained)
 	if config.IdleTimeout > 0 {
@@ -135,6 +139,8 @@ func (m *DriveManager) ResolveDrive(owner, id uuid.UUID) (Drive, error) {
 // DriveSelection은 획득한 저장소와 반납 함수, 실제 선택된 UUID를 함께 전달한다.
 type DriveSelection struct {
 	mutations *sync.Mutex
+	owner     uuid.UUID
+	transfers *driveTransferJournal
 	ID        uuid.UUID
 	VFS       vfs.VFS
 	Release   func()
@@ -151,7 +157,10 @@ func (m *DriveManager) AcquireSelected(owner, id uuid.UUID) (DriveSelection, err
 	if err != nil {
 		return DriveSelection{}, err
 	}
-	return DriveSelection{ID: d.ID, VFS: drive, Release: release, mutations: m.drives[d.ID].mutations}, nil
+	return DriveSelection{
+		ID: d.ID, VFS: drive, Release: release, mutations: m.drives[d.ID].mutations,
+		owner: d.UserID, transfers: m.transfers,
+	}, nil
 }
 
 func (m *DriveManager) acquireLocked(d Drive) (vfs.VFS, func(), error) {

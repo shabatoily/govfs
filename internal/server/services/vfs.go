@@ -25,9 +25,12 @@ func (s *VfsService) List(directoryPath string) ([]types.MetaRes, error) {
 		return nil, err
 	}
 
-	metaRes := make([]types.MetaRes, len(metas))
-	for i, m := range metas {
-		metaRes[i] = metaResponse(s.prefix, m)
+	metaRes := make([]types.MetaRes, 0, len(metas))
+	for _, m := range metas {
+		if strings.HasPrefix(m.Name, transferStagePrefix) {
+			continue
+		}
+		metaRes = append(metaRes, metaResponse(s.prefix, m))
 	}
 
 	return metaRes, nil
@@ -52,7 +55,8 @@ func (s *VfsService) Search(query string) ([]types.MetaRes, error) {
 	query = strings.ToLower(query)
 	results := make([]types.MetaRes, 0)
 	for node := range tree.Walk() {
-		if node.Meta.Path == vfs.Root || !strings.Contains(strings.ToLower(node.Meta.Name), query) {
+		if node.Meta.Path == vfs.Root || strings.HasPrefix(node.Meta.Name, transferStagePrefix) ||
+			!strings.Contains(strings.ToLower(node.Meta.Name), query) {
 			continue
 		}
 		results = append(results, metaResponse(s.prefix, node.Meta))
@@ -76,6 +80,9 @@ func (s *VfsService) Stat(id uuid.UUID) (types.MetaRes, error) {
 
 // Create은 새로운 파일을 생성합니다.
 func (s *VfsService) Create(name string, file io.Reader) (types.MetaRes, error) {
+	if strings.HasPrefix(path.Base(name), transferStagePrefix) {
+		return types.MetaRes{}, vfs.ErrInvalidPath
+	}
 	meta, err := s.vfs.Create(name, file)
 	if err != nil {
 		return types.MetaRes{}, err
@@ -85,6 +92,9 @@ func (s *VfsService) Create(name string, file io.Reader) (types.MetaRes, error) 
 
 // Mkdir은 새로운 디렉토리를 생성합니다.
 func (s *VfsService) Mkdir(name string) (types.MetaRes, error) {
+	if strings.HasPrefix(path.Base(name), transferStagePrefix) {
+		return types.MetaRes{}, vfs.ErrInvalidPath
+	}
 	meta, err := s.vfs.Mkdir(name)
 	if err != nil {
 		return types.MetaRes{}, err
@@ -103,6 +113,9 @@ func (s *VfsService) Write(id uuid.UUID, content io.Reader) (types.MetaRes, erro
 
 // Move는 파일 또는 디렉토리를 이동합니다.
 func (s *VfsService) Move(id uuid.UUID, dst string, replaceID ...uuid.UUID) (types.MetaRes, error) {
+	if strings.HasPrefix(path.Base(dst), transferStagePrefix) {
+		return types.MetaRes{}, vfs.ErrInvalidPath
+	}
 	meta, err := s.vfs.Move(id, dst, replaceID...)
 	if err != nil {
 		return types.MetaRes{}, err
@@ -112,6 +125,9 @@ func (s *VfsService) Move(id uuid.UUID, dst string, replaceID ...uuid.UUID) (typ
 
 // Copy는 파일 또는 디렉토리를 복사합니다.
 func (s *VfsService) Copy(id uuid.UUID, dst string, replaceID ...uuid.UUID) (types.MetaRes, error) {
+	if strings.HasPrefix(path.Base(dst), transferStagePrefix) {
+		return types.MetaRes{}, vfs.ErrInvalidPath
+	}
 	meta, err := s.vfs.Copy(id, dst, replaceID...)
 	if err != nil {
 		return types.MetaRes{}, err
@@ -166,9 +182,12 @@ func mapTreeNodeRes(prefix string, node *vfs.TreeNode) *types.TreeNodeRes {
 
 	var childrenRes []*types.TreeNodeRes
 	if len(node.Children) > 0 {
-		childrenRes = make([]*types.TreeNodeRes, len(node.Children))
-		for i, child := range node.Children {
-			childrenRes[i] = mapTreeNodeRes(prefix, child)
+		childrenRes = make([]*types.TreeNodeRes, 0, len(node.Children))
+		for _, child := range node.Children {
+			if strings.HasPrefix(child.Meta.Name, transferStagePrefix) {
+				continue
+			}
+			childrenRes = append(childrenRes, mapTreeNodeRes(prefix, child))
 		}
 	}
 

@@ -199,6 +199,9 @@ components:
       properties:
         destination:
           $ref: '#/components/schemas/types.MetaRes'
+        transferId:
+          type: string
+          format: uuid
         sourceRemoved:
           type: boolean
         warning:
@@ -2050,9 +2053,9 @@ paths:
       - vfs
   /vfs/{id}/transfer:
     post:
-      description: 파일을 다른 드라이브에 복사하거나 이동합니다. 디렉터리 전송은 지원하지 않습니다.
+      description: 파일 또는 디렉터리를 다른 드라이브에 복사하거나 이동합니다. 서버 시작 시 미완료 전송을 복구합니다.
       parameters:
-      - description: 원본 파일 UUID
+      - description: 원본 파일 또는 디렉터리 UUID
         in: path
         name: id
         required: true
@@ -2086,13 +2089,11 @@ paths:
           description: 드라이브 또는 파일 없음
         "409":
           description: 대상 경로 충돌 또는 원본 변경
-        "422":
-          description: 일반 파일만 전송 가능
         "500":
           description: 서버 오류
       security:
       - BearerAuth: []
-      summary: 다른 드라이브로 파일 복사 또는 이동
+      summary: 다른 드라이브로 파일 또는 디렉터리 복사·이동
       tags:
       - vfs
   /vfs/{id}/stat:

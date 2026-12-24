@@ -1,6 +1,7 @@
 package services
 
 import (
+	"errors"
 	"io"
 	"net/url"
 	"path"
@@ -90,5 +91,32 @@ func TestVfsResponsesPreserveDirectoryPaths(t *testing.T) {
 	}
 	if emptyList == nil || len(emptyList) != 0 {
 		t.Fatalf("빈 목록 = %#v", emptyList)
+	}
+}
+
+func TestVfsHidesTransferStagingPaths(t *testing.T) {
+	fs, err := localstorage.New(&localstorage.Config{Path: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer fs.Close()
+	service := NewVfsService(fs, "/vfs")
+	if _, err := fs.Mkdir("/" + transferStagePrefix + "test"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.Mkdir(transferStagePrefix + "user"); !errors.Is(err, vfs.ErrInvalidPath) {
+		t.Fatalf("예약된 경로 생성 오류 = %v", err)
+	}
+	list, err := service.List(vfs.Root)
+	if err != nil || len(list) != 0 {
+		t.Fatalf("전송 중인 항목이 목록에 노출됨: entries=%v err=%v", list, err)
+	}
+	tree, err := service.Tree(vfs.Root)
+	if err != nil || len(tree.Children) != 0 {
+		t.Fatalf("전송 중인 항목이 트리에 노출됨: tree=%v err=%v", tree, err)
+	}
+	results, err := service.Search("transfer")
+	if err != nil || len(results) != 0 {
+		t.Fatalf("전송 중인 항목이 검색에 노출됨: results=%v err=%v", results, err)
 	}
 }
