@@ -12,7 +12,7 @@ latency, throughput, and allocation cost rather than a single throughput value.
 - **CPU**: Apple M4 Pro
 - **Go Version**: 1.27.5
 - **Power Mode**: Automatic (`powermode 0`)
-- **Commit**: `c66975a`
+- **Commit**: `aa26fb0`
 - **Test Date**: 2026-12-24
 
 Record the OS, CPU, Go version, commit, power mode, and test date whenever the
@@ -85,51 +85,56 @@ Use the same benchmark across revisions to test statistical significance.
 
 | Workload | Size | LocalStorage | BadgerDB | Bolt | Lower Latency |
 | :--- | :--- | ---: | ---: | ---: | :--- |
-| Create | 1KB | 33.08ms ± 2% | 15.60µs ± 2% | 8.384ms ± 17% | BadgerDB (537.39x) |
-| Create | 4KB | 33.36ms ± 1% | 18.43µs ± 3% | 6.932ms ± 6% | BadgerDB (376.22x) |
-| Create | 1MB | 33.86ms ± 1% | 718.9µs ± 10% | 8.969ms ± 2% | BadgerDB (12.48x) |
-| Read | 1KB | 59.95µs ± 1% | 1.429µs ± 6% | 1.318µs ± 1% | Bolt (1.08x) |
-| Read | 4KB | 59.95µs ± 0% | 1.803µs ± 7% | 1.383µs ± 1% | Bolt (1.30x) |
-| Read | 1MB | 123.4µs ± 1% | 119.6µs ± 1% | 36.21µs ± 1% | Bolt (3.30x) |
-| Seek + Read | 1KB | 722.9ns ± 0% | 9.933µs ± 1% | 447.9ns ± 1% | Bolt (1.61x) |
+| Create | 1KB | 33.26ms ± 2% | 15.56µs ± 1% | 6.843ms ± 2% | BadgerDB (439.66x) |
+| Create | 4KB | 33.68ms ± 1% | 18.35µs ± 1% | 6.938ms ± 6% | BadgerDB (378.11x) |
+| Create | 1MB | 34.41ms ± 2% | 659.3µs ± 5% | 11.14ms ± 21% | BadgerDB (16.90x) |
+| Read | 1KB | 59.91µs ± 1% | 1.313µs ± 14% | 1.368µs ± 0% | BadgerDB (1.04x) |
+| Read | 4KB | 59.91µs ± 0% | 1.699µs ± 9% | 1.429µs ± 0% | Bolt (1.19x) |
+| Read | 1MB | 123.9µs ± 0% | 116.0µs ± 0% | 36.77µs ± 1% | Bolt (3.15x) |
+| Seek + Read | 1KB | 734.3ns ± 0% | 9.645µs ± 1% | 456.1ns ± 1% | Bolt (1.61x) |
 
 ### Throughput
 
 | Workload | Size | LocalStorage | BadgerDB | Bolt |
 | :--- | :--- | ---: | ---: | ---: |
-| Create | 1KB | 29.30 KiB/s ± 0% | 62.59 MiB/s ± 2% | 117.2 KiB/s ± 25% |
-| Create | 4KB | 117.2 KiB/s ± 0% | 212.0 MiB/s ± 3% | 576.2 KiB/s ± 5% |
-| Create | 1MB | 29.54 MiB/s ± 1% | 1.359 GiB/s ± 9% | 111.5 MiB/s ± 2% |
-| Read | 1KB | 16.29 MiB/s ± 1% | 683.6 MiB/s ± 6% | 741.1 MiB/s ± 1% |
-| Read | 4KB | 65.16 MiB/s ± 0% | 2.116 GiB/s ± 6% | 2.759 GiB/s ± 1% |
-| Read | 1MB | 7.916 GiB/s ± 1% | 8.167 GiB/s ± 1% | 26.97 GiB/s ± 1% |
-| Seek + Read | 1KB | 1.319 GiB/s ± 0% | 98.31 MiB/s ± 1% | 2.129 GiB/s ± 1% |
+| Create | 1KB | 29.30 KiB/s ± 0% | 62.74 MiB/s ± 1% | 146.5 KiB/s ± 0% |
+| Create | 4KB | 117.2 KiB/s ± 0% | 212.9 MiB/s ± 1% | 576.2 KiB/s ± 5% |
+| Create | 1MB | 29.06 MiB/s ± 2% | 1.481 GiB/s ± 5% | 89.75 MiB/s ± 26% |
+| Read | 1KB | 16.30 MiB/s ± 1% | 743.8 MiB/s ± 12% | 714.1 MiB/s ± 0% |
+| Read | 4KB | 65.20 MiB/s ± 0% | 2.245 GiB/s ± 8% | 2.670 GiB/s ± 0% |
+| Read | 1MB | 7.885 GiB/s ± 0% | 8.420 GiB/s ± 0% | 26.56 GiB/s ± 1% |
+| Seek + Read | 1KB | 1.299 GiB/s ± 0% | 101.3 MiB/s ± 1% | 2.091 GiB/s ± 1% |
 
 ### Allocation Cost
 
 | Workload | Size | LocalStorage | BadgerDB | Bolt |
 | :--- | :--- | ---: | ---: | ---: |
-| Create | 1KB | 16.11 KiB/op, 173 allocs/op | 16.77 KiB/op, 136 allocs/op | 68.83 KiB/op, 134 allocs/op |
-| Create | 4KB | 16.09 KiB/op, 173 allocs/op | 42.82 KiB/op, 160 allocs/op | 105.9 KiB/op, 137 allocs/op |
-| Create | 1MB | 15.93 KiB/op, 173 allocs/op | 20.45 MiB/op, 551 allocs/op | 2.238 MiB/op, 158 allocs/op |
+| Create | 1KB | 16.09 KiB/op, 173 allocs/op | 16.70 KiB/op, 136 allocs/op | 74.31 KiB/op, 147.5 allocs/op |
+| Create | 4KB | 16.38 KiB/op, 173 allocs/op | 43.12 KiB/op, 161 allocs/op | 102.9 KiB/op, 150 allocs/op |
+| Create | 1MB | 16.00 KiB/op, 173 allocs/op | 20.26 MiB/op, 546.5 allocs/op | 2.141 MiB/op, 168.5 allocs/op |
 | Read | 1KB | 522.0 B/op, 10 allocs/op | 4.060 KiB/op, 34 allocs/op | 1.481 KiB/op, 24 allocs/op |
-| Read | 4KB | 521.5 B/op, 10 allocs/op | 10.06 KiB/op, 34 allocs/op | 1.481 KiB/op, 24 allocs/op |
-| Read | 1MB | 521.0 B/op, 10 allocs/op | 2.254 MiB/op, 66 allocs/op | 17.93 KiB/op, 319 allocs/op |
-| Seek + Read | 1KB | 1.000 KiB/op, 1 alloc/op | 202.3 KiB/op, 4 allocs/op | 1.555 KiB/op, 11 allocs/op |
+| Read | 4KB | 522.0 B/op, 10 allocs/op | 10.06 KiB/op, 34 allocs/op | 1.481 KiB/op, 24 allocs/op |
+| Read | 1MB | 521.0 B/op, 10 allocs/op | 2.254 MiB/op, 66 allocs/op | 17.92 KiB/op, 319 allocs/op |
+| Seek + Read | 1KB | 1.000 KiB/op, 1 alloc/op | 202.2 KiB/op, 4 allocs/op | 1.555 KiB/op, 11 allocs/op |
 
 ## Current Interpretation
 
-- **BadgerDB** had the lowest create latency at every size. Creating a 1MB
-  file took 718.9µs and allocated 20.45 MiB per operation.
-- **Bolt** led all warm reads and seek + read. Its 1MB read took 36.21µs
-  (26.97 GiB/s) and allocated 17.93 KiB across 319 allocations. The 1KB
-  create results had the widest latency range (8.384ms ± 17%).
+- **BadgerDB** had the lowest median create latency at every size. Creating
+  a 1MB file took 659.3µs and allocated 20.26 MiB per operation. Its 1KB read
+  median (1.313µs ± 14%) was close to Bolt's (1.368µs ± 0%).
+- **Bolt** led the 4KB and 1MB warm reads and seek + read. Its 1MB read took
+  36.77µs (26.56 GiB/s) and allocated 17.92 KiB across 319 allocations.
+  Its 1MB create had the widest latency range (11.14ms ± 21%). A separate
+  10-sample rerun measured 9.448ms ± 4%. The tables use the full run.
 - **LocalStorage** allocated the fewest bytes for every workload. Full reads
-  allocated 521–522 bytes per operation. Create latency ranged from 33.08
-  to 33.86ms across sizes, including file, index, and journal syncs.
+  allocated 521–522 bytes per operation. Create latency ranged from 33.26
+  to 34.41ms across sizes, including file, index, and journal syncs.
 
 ## Limitations
 
+- The largest create is 1MB, below Bolt's 20MiB batch size. See section 9 of
+  the [driver optimization report](docs/maintenance/DRIVER_OPTIMIZATION.md)
+  for large writes and copies.
 - Each driver uses its own write and sync defaults. Create latency alone
   cannot establish equivalent durability.
 - Go rounds throughput to two decimal places in MB/s before aggregation.
