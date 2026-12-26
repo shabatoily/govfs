@@ -237,6 +237,86 @@ const docTemplate = `{
                 },
                 "type": "object"
             },
+            "types.DriveTransferReq": {
+                "properties": {
+                    "destinationDriveId": {
+                        "type": "string"
+                    },
+                    "destinationPath": {
+                        "type": "string"
+                    },
+                    "operation": {
+                        "enum": [
+                            "copy",
+                            "move"
+                        ],
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "types.DriveTransferRes": {
+                "properties": {
+                    "destination": {
+                        "$ref": "#/components/schemas/types.MetaRes"
+                    },
+                    "sourceRemoved": {
+                        "type": "boolean"
+                    },
+                    "transferId": {
+                        "type": "string"
+                    },
+                    "warning": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "types.DriveTransferStatusRes": {
+                "properties": {
+                    "createdAt": {
+                        "type": "string"
+                    },
+                    "destinationDriveId": {
+                        "type": "string"
+                    },
+                    "destinationPath": {
+                        "type": "string"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "operation": {
+                        "enum": [
+                            "copy",
+                            "move"
+                        ],
+                        "type": "string"
+                    },
+                    "ownerId": {
+                        "type": "string"
+                    },
+                    "sourceDriveId": {
+                        "type": "string"
+                    },
+                    "sourcePath": {
+                        "type": "string"
+                    },
+                    "state": {
+                        "enum": [
+                            "copying",
+                            "ready",
+                            "published",
+                            "needs-attention"
+                        ],
+                        "type": "string"
+                    },
+                    "updatedAt": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
             "types.DriveUsageRes": {
                 "properties": {
                     "driveId": {
@@ -933,6 +1013,242 @@ const docTemplate = `{
                     }
                 ],
                 "summary": "시스템 DB 상세",
+                "tags": [
+                    "admin"
+                ]
+            }
+        },
+        "/admin/transfers": {
+            "get": {
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "items": {
+                                        "$ref": "#/components/schemas/types.DriveTransferStatusRes"
+                                    },
+                                    "type": "array"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "Unauthorized"
+                    },
+                    "403": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "Unauthorized"
+                    },
+                    "500": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "Unauthorized"
+                    }
+                },
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "summary": "미완료 드라이브 전송",
+                "tags": [
+                    "admin"
+                ]
+            }
+        },
+        "/admin/transfers/{id}/acknowledge": {
+            "post": {
+                "parameters": [
+                    {
+                        "description": "전송 UUID",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "Bad Request"
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "Bad Request"
+                    },
+                    "403": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "Bad Request"
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "Bad Request"
+                    },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "Bad Request"
+                    },
+                    "500": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "Bad Request"
+                    }
+                },
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "summary": "변경된 원본 전송 확인 처리",
+                "tags": [
+                    "admin"
+                ]
+            }
+        },
+        "/admin/transfers/{id}/recover": {
+            "post": {
+                "parameters": [
+                    {
+                        "description": "전송 UUID",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "Bad Request"
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "Bad Request"
+                    },
+                    "403": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "Bad Request"
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "Bad Request"
+                    },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "Bad Request"
+                    },
+                    "500": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "Bad Request"
+                    }
+                },
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "summary": "드라이브 전송 복구 재시도",
                 "tags": [
                     "admin"
                 ]
@@ -3580,6 +3896,113 @@ const docTemplate = `{
                     }
                 ],
                 "summary": "메타데이터 조회",
+                "tags": [
+                    "vfs"
+                ]
+            }
+        },
+        "/vfs/{id}/transfer": {
+            "post": {
+                "parameters": [
+                    {
+                        "description": "원본 드라이브 UUID (생략 시 기본 드라이브)",
+                        "in": "header",
+                        "name": "X-Drive-ID",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "원본 파일 또는 디렉터리 UUID",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/types.DriveTransferReq",
+                                "summary": "request",
+                                "description": "전송 정보"
+                            }
+                        }
+                    },
+                    "description": "전송 정보",
+                    "required": true
+                },
+                "responses": {
+                    "201": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/types.DriveTransferRes"
+                                }
+                            }
+                        },
+                        "description": "Created"
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "Bad Request"
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "Bad Request"
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "Bad Request"
+                    },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "Bad Request"
+                    },
+                    "500": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "Bad Request"
+                    }
+                },
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "summary": "다른 드라이브로 파일 또는 디렉터리 복사·이동",
                 "tags": [
                     "vfs"
                 ]

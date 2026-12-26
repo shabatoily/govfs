@@ -153,9 +153,10 @@ func TestTransferDirectoryAcrossEngines(t *testing.T) {
 
 type transferTestSource struct {
 	vfs.VFS
-	deleteErr error
-	change    bool
-	reads     int
+	deleteErr   error
+	change      bool
+	changeAfter int
+	reads       int
 }
 
 func (s *transferTestSource) Delete(id uuid.UUID) error {
@@ -168,7 +169,11 @@ func (s *transferTestSource) Delete(id uuid.UUID) error {
 func (s *transferTestSource) Stat(id uuid.UUID) (vfs.Meta, error) {
 	meta, err := s.VFS.Stat(id)
 	s.reads++
-	if s.change && s.reads > 1 {
+	changeAfter := s.changeAfter
+	if changeAfter == 0 {
+		changeAfter = 1
+	}
+	if s.change && s.reads > changeAfter {
 		meta.Comments = "changed"
 	}
 	return meta, err
@@ -233,13 +238,18 @@ func TestRecoverPublishedTransfer(t *testing.T) {
 	require.False(t, result.SourceRemoved)
 	require.NotEmpty(t, result.TransferID)
 	require.NotEmpty(t, result.Warning)
+	pendingTransfers, err := manager.PendingTransfers()
+	require.NoError(t, err)
+	require.Len(t, pendingTransfers, 1)
+	require.Equal(t, result.TransferID, pendingTransfers[0].ID)
+	require.Equal(t, "published", pendingTransfers[0].State)
 	source.Release()
 	destination.Release()
 	require.NoError(t, manager.Close())
 
 	manager = NewDriveManager(DriveManagerConfig{Catalog: &users.Drives})
 	defer manager.Close()
-	require.NoError(t, manager.RecoverTransfers(t.Context()))
+	require.NoError(t, manager.RecoverTransfer(t.Context(), result.TransferID))
 	source, err = manager.AcquireSelected(admin.ID, defaultDrive.ID)
 	require.NoError(t, err)
 	defer source.Release()
@@ -254,4 +264,46 @@ func TestRecoverPublishedTransfer(t *testing.T) {
 	pending, err := manager.transfers.Pending()
 	require.NoError(t, err)
 	require.Empty(t, pending)
+}
+
+func TestAcknowledgeAttentionTransferKeepsBothCopies(t *testing.T) {
+	path, cfg := catalogConfig(t)
+	require.NoError(t, InitializeCatalog(path, cfg, config.AdminConfig{Username: "admin", Password: "password"}))
+	users, err := OpenUserStore(path, cfg)
+	require.NoError(t, err)
+	defer users.Close()
+	admin, err := users.ByUsername("admin")
+	require.NoError(t, err)
+	sourceDrive, err := users.Drives.Default(admin.ID)
+	require.NoError(t, err)
+	targetDrive, err := users.Drives.Create(admin.ID, "target", drivers.DriverTypeLocalStorage)
+	require.NoError(t, err)
+	manager := NewDriveManager(DriveManagerConfig{Catalog: &users.Drives})
+	defer manager.Close()
+	source, err := manager.AcquireSelected(admin.ID, sourceDrive.ID)
+	require.NoError(t, err)
+	defer source.Release()
+	destination, err := manager.AcquireSelected(admin.ID, targetDrive.ID)
+	require.NoError(t, err)
+	defer destination.Release()
+	meta, err := source.FileSystem().Create("/source", strings.NewReader("keep both"))
+	require.NoError(t, err)
+	source.VFS = &transferTestSource{VFS: source.VFS, change: true, changeAfter: 3}
+	result, err := source.TransferFile(t.Context(), destination, FileTransfer{ID: meta.ID, Path: "/destination", Move: true})
+	require.NoError(t, err)
+	require.False(t, result.SourceRemoved)
+	require.Contains(t, result.Warning, "source changed")
+	pending, err := manager.PendingTransfers()
+	require.NoError(t, err)
+	require.Len(t, pending, 1)
+	require.Equal(t, "needs-attention", pending[0].State)
+
+	require.NoError(t, manager.AcknowledgeTransfer(result.TransferID))
+	pending, err = manager.PendingTransfers()
+	require.NoError(t, err)
+	require.Empty(t, pending)
+	_, err = source.VFS.Stat(meta.ID)
+	require.NoError(t, err)
+	_, err = destination.VFS.StatByPath("/destination")
+	require.NoError(t, err)
 }

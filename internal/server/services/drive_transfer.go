@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 	"uuid"
 
 	"github.com/goccy/go-json"
@@ -19,6 +20,7 @@ import (
 var (
 	ErrSourceChanged     = errors.New("source file changed during transfer")
 	ErrTransferIntegrity = errors.New("copied file failed integrity verification")
+	ErrTransferState     = errors.New("transfer is not in a resolvable state")
 )
 
 const transferStagePrefix = ".govfs-transfer-"
@@ -35,6 +37,19 @@ type FileTransferResult struct {
 	Destination   vfs.Meta  `json:"destination"`
 	SourceRemoved bool      `json:"sourceRemoved"`
 	Warning       string    `json:"warning,omitempty"`
+}
+
+type DriveTransferStatus struct {
+	ID              uuid.UUID
+	OwnerID         uuid.UUID
+	SourceDriveID   uuid.UUID
+	DestinationID   uuid.UUID
+	SourcePath      string
+	DestinationPath string
+	Operation       string
+	State           string
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
 }
 
 // FileSystem은 API 변경 작업을 드라이브 간 전송과 직렬화한다.
@@ -147,7 +162,9 @@ func (s DriveSelection) beginTransfer(ctx context.Context, dst DriveSelection, r
 		Move:      req.Move, State: transferCopying,
 	}
 	if s.transfers != nil {
-		if err := s.transfers.Create(record); err != nil {
+		var err error
+		record, err = s.transfers.Create(record)
+		if err != nil {
 			return FileTransferResult{}, err
 		}
 	}
@@ -520,49 +537,100 @@ func (m *DriveManager) RecoverTransfers(ctx context.Context) error {
 	}
 	var recoveryErr error
 	for _, record := range records {
-		source, err := m.AcquireSelected(record.OwnerID, record.SourceDriveID)
-		if err != nil {
-			recoveryErr = errors.Join(recoveryErr, err)
-			continue
-		}
-		destination, err := m.AcquireSelected(record.OwnerID, record.DestinationID)
-		if err != nil {
-			source.Release()
-			recoveryErr = errors.Join(recoveryErr, err)
-			continue
-		}
-		first, second := source, destination
-		if first.ID.String() > second.ID.String() {
-			first, second = second, first
-		}
-		first.mutations.Lock()
-		second.mutations.Lock()
-		switch record.State {
-		case transferCopying:
-			err = deleteByPath(destination.VFS, record.StagePath)
-			if err == nil {
-				err = m.transfers.Delete(record.ID)
-			}
-		case transferAttention:
-			err = ErrSourceChanged
-		case transferReady, transferPublished:
-			var staged vfs.Meta
-			staged, err = destination.VFS.Stat(record.StageID)
-			if err == nil {
-				_, err = source.finishTransfer(ctx, destination, record, staged)
-			}
-		default:
-			err = errors.New("invalid transfer journal state")
-		}
-		second.mutations.Unlock()
-		first.mutations.Unlock()
-		destination.Release()
-		source.Release()
+		err = m.RecoverTransfer(ctx, record.ID)
 		if err != nil {
 			recoveryErr = errors.Join(recoveryErr, err)
 		}
 	}
 	return recoveryErr
+}
+
+// PendingTransfers는 운영자가 확인할 수 있는 미완료 전송 정보를 반환한다.
+func (m *DriveManager) PendingTransfers() ([]DriveTransferStatus, error) {
+	if m.transfers == nil {
+		return []DriveTransferStatus{}, nil
+	}
+	records, err := m.transfers.Pending()
+	if err != nil {
+		return nil, err
+	}
+	statuses := make([]DriveTransferStatus, 0, len(records))
+	for _, record := range records {
+		operation := "copy"
+		if record.Move {
+			operation = "move"
+		}
+		statuses = append(statuses, DriveTransferStatus{
+			ID: record.ID, OwnerID: record.OwnerID, SourceDriveID: record.SourceDriveID,
+			DestinationID: record.DestinationID, SourcePath: record.SourcePath,
+			DestinationPath: record.DestinationPath, Operation: operation, State: string(record.State),
+			CreatedAt: record.CreatedAt, UpdatedAt: record.UpdatedAt,
+		})
+	}
+	return statuses, nil
+}
+
+// RecoverTransfer는 지정된 전송을 잠금 아래 다시 검증하고 완료를 시도한다.
+func (m *DriveManager) RecoverTransfer(ctx context.Context, id uuid.UUID) error {
+	if m.transfers == nil {
+		return ErrNotFound
+	}
+	record, err := m.transfers.Get(id)
+	if err != nil {
+		return err
+	}
+	source, err := m.AcquireSelected(record.OwnerID, record.SourceDriveID)
+	if err != nil {
+		return err
+	}
+	defer source.Release()
+	destination, err := m.AcquireSelected(record.OwnerID, record.DestinationID)
+	if err != nil {
+		return err
+	}
+	defer destination.Release()
+	first, second := source, destination
+	if first.ID.String() > second.ID.String() {
+		first, second = second, first
+	}
+	first.mutations.Lock()
+	defer first.mutations.Unlock()
+	second.mutations.Lock()
+	defer second.mutations.Unlock()
+	record, err = m.transfers.Get(id)
+	if err != nil {
+		return err
+	}
+	switch record.State {
+	case transferCopying:
+		if err := deleteByPath(destination.VFS, record.StagePath); err != nil {
+			return err
+		}
+		return m.transfers.Delete(record.ID)
+	case transferReady, transferPublished, transferAttention:
+		staged, statErr := destination.VFS.Stat(record.StageID)
+		if statErr != nil {
+			return statErr
+		}
+		result, finishErr := source.finishTransfer(ctx, destination, record, staged)
+		if finishErr != nil {
+			return finishErr
+		}
+		if record.Move && !result.SourceRemoved && result.Warning != "" {
+			return ErrSourceChanged
+		}
+		return nil
+	default:
+		return ErrTransferState
+	}
+}
+
+// AcknowledgeTransfer는 needs-attention 전송의 원본과 대상을 그대로 두고 저널만 정리한다.
+func (m *DriveManager) AcknowledgeTransfer(id uuid.UUID) error {
+	if m.transfers == nil {
+		return ErrNotFound
+	}
+	return m.transfers.DeleteIfState(id, transferAttention)
 }
 
 func deleteByPath(fs vfs.VFS, p string) error {
