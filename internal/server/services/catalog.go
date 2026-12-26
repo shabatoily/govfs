@@ -58,7 +58,8 @@ func validateCatalog(path string, cfg config.VfsConfig) error {
 	if strings.TrimSpace(path) == "" {
 		return errors.New("system.path is required")
 	}
-	if cfg.MaxDrivesPerUser < 1 || !slices.Contains(cfg.AllowedDrivers, cfg.DefaultDriver) {
+	if cfg.MaxDrivesPerUser < 1 || cfg.MaxBytesPerDrive < 0 || cfg.MaxBytesPerUser < 0 ||
+		!slices.Contains(cfg.AllowedDrivers, cfg.DefaultDriver) {
 		return errors.New("invalid drive limit or default driver")
 	}
 	for _, kind := range cfg.AllowedDrivers {

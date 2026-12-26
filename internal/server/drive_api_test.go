@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -99,7 +100,7 @@ func TestDriveAPI(t *testing.T) {
 	call("POST", "/vfs/?name=/private&isDir=true&wait=true", nil, 200, second)
 	require.NotContains(t, string(call("GET", "/vfs/", nil, 200)), "private")
 	require.Contains(t, string(call("GET", "/vfs/", nil, 200, second)), "private")
-	require.JSONEq(t, `{"items":1,"size":0}`, string(call("GET", path+"/stats", nil, 200)))
+	require.JSONEq(t, `{"items":1,"size":0,"driveLimitBytes":0,"driveRemainingBytes":0,"userLimitBytes":0,"userRemainingBytes":0}`, string(call("GET", path+"/stats", nil, 200)))
 	call("PATCH", path, map[string]string{"name": "변경", "driver": "badger"}, 400)
 	require.Contains(t, string(call("GET", path, nil, 200)), "여행 기록")
 	call("PUT", path+"/default", nil, 204)
@@ -190,6 +191,22 @@ func TestSelectedDriveSSE(t *testing.T) {
 	firstClient.SetToken(token)
 	otherClient.SetToken(token)
 	otherClient.SetDriveID(second.ID)
+	require.NoError(t, firstClient.VFS().CreateFile(ctx, "/same-id.txt", io.NopCloser(strings.NewReader("original")), true))
+	firstFiles, err := firstClient.VFS().List(ctx, "/")
+	require.NoError(t, err)
+	require.Len(t, firstFiles, 1)
+	backup, err := firstClient.VFS().Backup(ctx)
+	require.NoError(t, err)
+	backupData, err := io.ReadAll(backup)
+	require.NoError(t, err)
+	require.NoError(t, backup.Close())
+	require.NoError(t, otherClient.VFS().Restore(ctx, io.NopCloser(bytes.NewReader(backupData))))
+	otherFiles, err := otherClient.VFS().List(ctx, "/")
+	require.NoError(t, err)
+	require.Len(t, otherFiles, 1)
+	require.Equal(t, firstFiles[0].ID, otherFiles[0].ID)
+	sharedID := firstFiles[0].ID
+
 	first, err := firstClient.SSE().SubscribeEvents(ctx)
 	require.NoError(t, err)
 	other, err := otherClient.SSE().SubscribeEvents(ctx)
@@ -216,13 +233,67 @@ func TestSelectedDriveSSE(t *testing.T) {
 			t.Fatal("선택한 드라이브의 이벤트가 도착하지 않았습니다")
 		}
 	}
+	require.NoError(t, firstClient.VFS().WriteComments(ctx, sharedID, "first drive only"))
+	select {
+	case event := <-first.Events:
+		require.Equal(t, sharedID, event.Data.Meta.ID)
+	case <-ctx.Done():
+		t.Fatal("변경한 파일의 이벤트가 도착하지 않았습니다")
+	}
+	select {
+	case event := <-other.Events:
+		t.Fatalf("동일 파일 UUID의 다른 드라이브에서 이벤트를 받았습니다: %#v", event)
+	case <-time.After(50 * time.Millisecond):
+	}
+	firstMeta, err := firstClient.VFS().Stat(ctx, sharedID)
+	require.NoError(t, err)
+	otherMeta, err := otherClient.VFS().Stat(ctx, sharedID)
+	require.NoError(t, err)
+	require.Equal(t, "first drive only", firstMeta.Comments)
+	require.Empty(t, otherMeta.Comments)
+	firstFile, _, err := firstClient.VFS().Read(ctx, sharedID)
+	require.NoError(t, err)
+	firstContent, err := io.ReadAll(firstFile)
+	require.NoError(t, err)
+	require.NoError(t, firstFile.Close())
+	otherFile, _, err := otherClient.VFS().Read(ctx, sharedID)
+	require.NoError(t, err)
+	otherContent, err := io.ReadAll(otherFile)
+	require.NoError(t, err)
+	require.NoError(t, otherFile.Close())
+	require.Equal(t, "original", string(firstContent))
+	require.Equal(t, "original", string(otherContent))
 	require.NotEqual(t, list.DefaultDriveID, second.ID)
-	firstFiles, err := firstClient.VFS().List(ctx, "/")
+	firstFiles, err = firstClient.VFS().List(ctx, "/")
 	require.NoError(t, err)
-	otherFiles, err := otherClient.VFS().List(ctx, "/")
+	otherFiles, err = otherClient.VFS().List(ctx, "/")
 	require.NoError(t, err)
-	require.Len(t, firstFiles, 1)
-	require.Len(t, otherFiles, 1)
-	require.Equal(t, "/first/", firstFiles[0].Path)
-	require.Equal(t, "/other/", otherFiles[0].Path)
+	require.Len(t, firstFiles, 2)
+	require.Len(t, otherFiles, 2)
+
+	res, err = app.Test(request(t, http.MethodPost, "/admin/users", map[string]string{
+		"username": "member", "password": "password", "role": "user",
+	}, token))
+	require.NoError(t, err)
+	require.Equal(t, http.StatusCreated, res.StatusCode)
+	require.NoError(t, res.Body.Close())
+	memberClient := client.New(address)
+	memberClient.SetToken(loginToken(t, app, "member", "password"))
+	memberDrives, err := memberClient.Drives(ctx)
+	require.NoError(t, err)
+	memberClient.SetDriveID(memberDrives.DefaultDriveID)
+	require.NoError(t, memberClient.VFS().CreateFile(ctx, "/private.txt", io.NopCloser(strings.NewReader("private")), true))
+	memberFiles, err := memberClient.VFS().List(ctx, "/")
+	require.NoError(t, err)
+	require.Len(t, memberFiles, 1)
+	firstClient.SetDriveID(memberDrives.DefaultDriveID)
+	_, err = firstClient.VFS().Stat(ctx, memberFiles[0].ID)
+	require.ErrorContains(t, err, "404")
+	require.ErrorContains(t, firstClient.VFS().WriteComments(ctx, memberFiles[0].ID, "blocked"), "404")
+	require.ErrorContains(t, firstClient.VFS().Delete(ctx, memberFiles[0].ID), "404")
+	memberClient.SetDriveID(list.DefaultDriveID)
+	_, err = memberClient.VFS().Stat(ctx, sharedID)
+	require.ErrorContains(t, err, "404")
+	require.ErrorContains(t, memberClient.VFS().WriteComments(ctx, sharedID, "blocked"), "404")
+	require.ErrorContains(t, memberClient.VFS().Delete(ctx, sharedID), "404")
 }

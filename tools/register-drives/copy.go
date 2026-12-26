@@ -136,6 +136,15 @@ func checkSpace(parent string, need int64) error {
 }
 
 func (o copyOptions) copyDrives(drives []services.Drive) (err error) {
+	return o.copyDrivesUsing(drives, func(src, dst *os.Root, file entry) error {
+		return file.copy(src, dst)
+	})
+}
+
+func (o copyOptions) copyDrivesUsing(
+	drives []services.Drive,
+	copyEntry func(src, dst *os.Root, file entry) error,
+) (err error) {
 	src, err := os.OpenRoot(o.source)
 	if err != nil {
 		return err
@@ -163,7 +172,7 @@ func (o copyOptions) copyDrives(drives []services.Drive) (err error) {
 	}
 	defer dst.Close()
 	for _, f := range files {
-		if err := f.copy(src, dst); err != nil {
+		if err := copyEntry(src, dst, f); err != nil {
 			return fmt.Errorf("copy %s: %w", f.src, err)
 		}
 	}

@@ -47,6 +47,7 @@ type DriveManager struct {
 	active      int
 	drained     chan struct{}
 	transfers   *driveTransferJournal
+	quotaLocks  map[uuid.UUID]*sync.Mutex
 }
 
 func NewDriveManager(config DriveManagerConfig) *DriveManager {
@@ -63,6 +64,7 @@ func NewDriveManager(config DriveManagerConfig) *DriveManager {
 		idleTimeout: config.IdleTimeout,
 		stop:        make(chan struct{}),
 		drained:     make(chan struct{}),
+		quotaLocks:  make(map[uuid.UUID]*sync.Mutex),
 	}
 	if config.Catalog != nil {
 		m.transfers = newDriveTransferJournal(config.Catalog.db)
@@ -141,6 +143,7 @@ type DriveSelection struct {
 	mutations *sync.Mutex
 	owner     uuid.UUID
 	transfers *driveTransferJournal
+	quota     *driveQuota
 	ID        uuid.UUID
 	VFS       vfs.VFS
 	Release   func()
@@ -159,8 +162,23 @@ func (m *DriveManager) AcquireSelected(owner, id uuid.UUID) (DriveSelection, err
 	}
 	return DriveSelection{
 		ID: d.ID, VFS: drive, Release: release, mutations: m.drives[d.ID].mutations,
-		owner: d.UserID, transfers: m.transfers,
+		owner: d.UserID, transfers: m.transfers, quota: m.quotaLocked(d.UserID, d.ID),
 	}, nil
+}
+
+func (m *DriveManager) quotaLocked(owner, id uuid.UUID) *driveQuota {
+	if m.catalog == nil || m.catalog.cfg.MaxBytesPerDrive == 0 && m.catalog.cfg.MaxBytesPerUser == 0 {
+		return nil
+	}
+	lock := m.quotaLocks[owner]
+	if lock == nil {
+		lock = new(sync.Mutex)
+		m.quotaLocks[owner] = lock
+	}
+	return &driveQuota{
+		manager: m, owner: owner, driveID: id, lock: lock,
+		maxBytesPerDrive: m.catalog.cfg.MaxBytesPerDrive, maxBytesPerUser: m.catalog.cfg.MaxBytesPerUser,
+	}
 }
 
 func (m *DriveManager) acquireLocked(d Drive) (vfs.VFS, func(), error) {
@@ -238,6 +256,26 @@ func (m *DriveManager) Stats(userID uuid.UUID) (types.StorageStatRes, bool, erro
 }
 
 func (m *DriveManager) DriveStats(userID, id uuid.UUID) (types.StorageStatRes, bool, error) {
+	stats, wasOpen, err := m.driveStatsRaw(userID, id)
+	if err != nil || m.catalog == nil {
+		return stats, wasOpen, err
+	}
+	stats.DriveLimitBytes = m.catalog.cfg.MaxBytesPerDrive
+	if stats.DriveLimitBytes > 0 {
+		stats.DriveRemainingBytes = max(stats.DriveLimitBytes-stats.Size, 0)
+	}
+	stats.UserLimitBytes = m.catalog.cfg.MaxBytesPerUser
+	if stats.UserLimitBytes > 0 {
+		_, userUsed, err := m.userDriveUsage(userID, id)
+		if err != nil {
+			return types.StorageStatRes{}, wasOpen, err
+		}
+		stats.UserRemainingBytes = max(stats.UserLimitBytes-userUsed, 0)
+	}
+	return stats, wasOpen, nil
+}
+
+func (m *DriveManager) driveStatsRaw(userID, id uuid.UUID) (types.StorageStatRes, bool, error) {
 	m.mu.Lock()
 	d, err := m.resolveLocked(userID, id)
 	if err != nil {

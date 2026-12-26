@@ -5,6 +5,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"syscall"
 	"testing"
 	"uuid"
 
@@ -98,12 +99,62 @@ func TestCopyFailure(t *testing.T) {
 	}
 }
 
+func TestCopyPermissionFailureRemovesPartialTarget(t *testing.T) {
+	source, _, opts, ids := copyFixture(t)
+	firstPath := filepath.Join(opts.source, ids[0].String()+".db")
+	secondPath := filepath.Join(opts.source, ids[1].String()+".db")
+	seed(t, driveConfig(drivers.DriverTypeBBolt, firstPath), []int{32})
+	seed(t, driveConfig(drivers.DriverTypeBBolt, secondPath), []int{64})
+	require.NoError(t, os.Chmod(secondPath, 0))
+	defer func() { require.NoError(t, os.Chmod(secondPath, 0o600)) }()
+	drives := []services.Drive{
+		{UserID: ids[0], ID: uuid.NewV4(), Driver: drivers.DriverTypeBBolt},
+		{UserID: ids[1], ID: uuid.NewV4(), Driver: drivers.DriverTypeBBolt},
+	}
+
+	err := opts.copyDrives(drives)
+	require.Error(t, err)
+	require.NoDirExists(t, opts.target)
+	require.FileExists(t, firstPath)
+	require.FileExists(t, secondPath)
+	require.DirExists(t, source)
+}
+
+func TestCopyDiskFullAfterPartialCopyRemovesTarget(t *testing.T) {
+	_, _, opts, ids := copyFixture(t)
+	firstPath := filepath.Join(opts.source, ids[0].String()+".db")
+	secondPath := filepath.Join(opts.source, ids[1].String()+".db")
+	seed(t, driveConfig(drivers.DriverTypeBBolt, firstPath), []int{32})
+	seed(t, driveConfig(drivers.DriverTypeBBolt, secondPath), []int{64})
+	drives := []services.Drive{
+		{UserID: ids[0], ID: uuid.NewV4(), Driver: drivers.DriverTypeBBolt},
+		{UserID: ids[1], ID: uuid.NewV4(), Driver: drivers.DriverTypeBBolt},
+	}
+	copied := 0
+	err := opts.copyDrivesUsing(drives, func(src, dst *os.Root, file entry) error {
+		if copied == 1 {
+			return syscall.ENOSPC
+		}
+		copied++
+		return file.copy(src, dst)
+	})
+	require.ErrorIs(t, err, syscall.ENOSPC)
+	require.Equal(t, 1, copied)
+	require.NoDirExists(t, opts.target)
+	require.FileExists(t, firstPath)
+	require.FileExists(t, secondPath)
+}
+
 func TestCopyGuards(t *testing.T) {
 	source, catalog, o, ids := copyFixture(t)
 	for _, invalid := range []copyOptions{{true, o.source, ""}, {false, o.source, o.target}, {true, o.source, filepath.Join(o.source, "new")}, {true, o.source, catalog}} {
 		require.Error(t, invalid.validate(source, catalog))
 	}
 	require.Error(t, checkSpace(o.source, math.MaxInt64))
+	_, err := register(source, catalog, drivers.DriverType("unknown"), o)
+	require.ErrorContains(t, err, "unsupported driver")
+	require.NoDirExists(t, o.target)
+	require.Error(t, checkSpace(filepath.Dir(o.target), math.MaxInt64))
 	root, err := os.OpenRoot(o.source)
 	require.NoError(t, err)
 	defer root.Close()
