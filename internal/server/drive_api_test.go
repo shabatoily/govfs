@@ -69,6 +69,7 @@ func TestDriveAPI(t *testing.T) {
 	call("POST", "/admin/users", map[string]string{"username": "member", "password": "password", "role": "user"}, 201)
 	adminID := create("사진", "localstorage", 201)
 	token = loginToken(t, app, "member", "password")
+	call("GET", "/admin/transfers", nil, 403)
 	var list struct {
 		Drives         []services.Drive
 		DefaultDriveID string
@@ -139,6 +140,10 @@ func TestDriveAPI(t *testing.T) {
 	require.NoError(t, json.Unmarshal(call("GET", "/admin/users/"+list.Drives[0].UserID.String()+"/status", nil, 200), &usage))
 	require.Len(t, usage.Drives, 3)
 	require.Equal(t, 1, usage.Items)
+	var pendingTransfers []types.DriveTransferStatusRes
+	require.NoError(t, json.Unmarshal(call("GET", "/admin/transfers", nil, 200), &pendingTransfers))
+	require.Empty(t, pendingTransfers)
+	call("POST", "/admin/transfers/invalid/recover", nil, 400)
 	call("GET", "/vfs/", nil, 404, second)
 	call("GET", "/badger/stats", nil, 404, third)
 	call("GET", path, nil, 404)
