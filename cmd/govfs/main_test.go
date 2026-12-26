@@ -15,6 +15,7 @@ import (
 	"github.com/gofiber/fiber/v3"
 	"github.com/kardianos/service"
 	"github.com/shabatoily/govfs/internal/config"
+	"github.com/stretchr/testify/require"
 )
 
 func TestServiceCommands(t *testing.T) {
@@ -80,6 +81,16 @@ func TestVersionWithoutConfig(t *testing.T) {
 				t.Fatalf("version output = %q, want %q", got, want)
 			}
 		})
+	}
+}
+
+func TestBackupCommandsAreAvailable(t *testing.T) {
+	root := newRootCommand(config.AppInfo{Name: "govfs", Description: "govfs"})
+	for _, action := range []string{"create", "restore"} {
+		command, _, err := root.Find([]string{"backup", action})
+		require.NoError(t, err)
+		require.Equal(t, action+" <archive>", command.Use)
+		require.NotNil(t, command.Flags().Lookup("password-file"))
 	}
 }
 

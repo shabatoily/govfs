@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strconv"
+	"strings"
 	"sync"
 	"syscall"
 
@@ -18,6 +19,7 @@ import (
 	"github.com/shabatoily/govfs/cmd"
 	"github.com/shabatoily/govfs/internal/config"
 	"github.com/shabatoily/govfs/internal/server"
+	"github.com/shabatoily/govfs/internal/server/services"
 	"github.com/spf13/cobra"
 )
 
@@ -149,6 +151,13 @@ func newRootCommand(appInfo config.AppInfo) *cobra.Command {
 	}
 
 	var root *cobra.Command
+	backupCommand := newBackupCommand(func(command *cobra.Command) (*config.Config, error) {
+		cfg, err := config.LoadWithViper(prg.configPath, appInfo)
+		if err == nil {
+			cfg.SetContext(command.Context())
+		}
+		return cfg, err
+	})
 	root = &cobra.Command{
 		Use:               appInfo.Name,
 		Short:             appInfo.Description,
@@ -161,7 +170,8 @@ func newRootCommand(appInfo config.AppInfo) *cobra.Command {
 				return err
 			}
 			prg = &program{appInfo: appInfo, configPath: path}
-			if command == initCommand || command == serveCommand || (command == root && service.Interactive()) {
+			if command == initCommand || command == serveCommand || command == backupCommand ||
+				command.Parent() == backupCommand || (command == root && service.Interactive()) {
 				return nil
 			}
 			if command != root {
@@ -218,7 +228,7 @@ func newRootCommand(appInfo config.AppInfo) *cobra.Command {
 		},
 	})
 
-	root.AddCommand(initCommand, serveCommand, serviceCommand)
+	root.AddCommand(initCommand, serveCommand, serviceCommand, backupCommand)
 	root.AddCommand(&cobra.Command{
 		Use:               "version",
 		Short:             "Show govfs version",
@@ -230,6 +240,54 @@ func newRootCommand(appInfo config.AppInfo) *cobra.Command {
 	})
 
 	return root
+}
+
+func newBackupCommand(loadConfig func(*cobra.Command) (*config.Config, error)) *cobra.Command {
+	command := &cobra.Command{Use: "backup", Short: "Create or restore a complete offline server backup"}
+	addBackupCommand(command, "create", "Create a complete server backup while the server is stopped", loadConfig,
+		services.CreateSystemBackup, "Created complete server backup")
+	addBackupCommand(command, "restore", "Restore a complete server backup into new configured storage paths", loadConfig,
+		services.RestoreSystemBackup, "Restored complete server backup into configured storage paths")
+	return command
+}
+
+type systemBackupAction func(*config.Config, string, []byte) error
+
+func addBackupCommand(parent *cobra.Command, action, short string, loadConfig func(*cobra.Command) (*config.Config, error),
+	backup systemBackupAction, completeMessage string,
+) {
+	var passwordFile string
+	command := &cobra.Command{
+		Use:   action + " <archive>",
+		Short: short,
+		Args:  cobra.ExactArgs(1),
+		RunE: func(command *cobra.Command, args []string) error {
+			cfg, err := loadConfig(command)
+			if err != nil {
+				return err
+			}
+			password, err := readBackupPassword(passwordFile)
+			if err != nil {
+				return err
+			}
+			if err := backup(cfg, args[0], password); err != nil {
+				return err
+			}
+			command.Printf("%s: %s\n", completeMessage, args[0])
+			return nil
+		},
+	}
+	command.Flags().StringVar(&passwordFile, "password-file", "", "file containing the backup encryption password")
+	_ = command.MarkFlagRequired("password-file")
+	parent.AddCommand(command)
+}
+
+func readBackupPassword(path string) ([]byte, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	return []byte(strings.TrimRight(string(data), "\r\n")), nil
 }
 
 func checkServiceUser(goos string, euid int) error {
