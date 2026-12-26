@@ -54,60 +54,78 @@ type DriveTransferStatus struct {
 
 // FileSystem은 API 변경 작업을 드라이브 간 전송과 직렬화한다.
 func (s DriveSelection) FileSystem() vfs.VFS {
-	return &driveFileSystem{VFS: s.VFS, mutations: s.mutations}
+	return &driveFileSystem{VFS: s.VFS, mutations: s.mutations, quota: s.quota}
 }
 
 type driveFileSystem struct {
 	vfs.VFS
 	mutations *sync.Mutex
+	quota     *driveQuota
+}
+
+func (s *driveFileSystem) lockMutation() func() {
+	if s.quota != nil {
+		s.quota.lock.Lock()
+	}
+	if s.mutations != nil {
+		s.mutations.Lock()
+	}
+	return func() {
+		if s.mutations != nil {
+			s.mutations.Unlock()
+		}
+		if s.quota != nil {
+			s.quota.lock.Unlock()
+		}
+	}
 }
 
 func (s *driveFileSystem) Create(name string, r io.Reader) (vfs.Meta, error) {
-	s.mutations.Lock()
-	defer s.mutations.Unlock()
-	return s.VFS.Create(name, r)
+	unlock := s.lockMutation()
+	defer unlock()
+	return s.createWithQuota(name, r)
 }
 
 func (s *driveFileSystem) Write(id uuid.UUID, r io.Reader) (vfs.Meta, error) {
-	s.mutations.Lock()
-	defer s.mutations.Unlock()
-	return s.VFS.Write(id, r)
+	unlock := s.lockMutation()
+	defer unlock()
+	return s.writeWithQuota(id, r)
 }
 
 func (s *driveFileSystem) Mkdir(name string) (vfs.Meta, error) {
-	s.mutations.Lock()
-	defer s.mutations.Unlock()
+	unlock := s.lockMutation()
+	defer unlock()
 	return s.VFS.Mkdir(name)
 }
 
 func (s *driveFileSystem) Delete(id uuid.UUID) error {
-	s.mutations.Lock()
-	defer s.mutations.Unlock()
+	unlock := s.lockMutation()
+	defer unlock()
 	return s.VFS.Delete(id)
 }
 
 func (s *driveFileSystem) Move(id uuid.UUID, name string, replace ...uuid.UUID) (vfs.Meta, error) {
-	s.mutations.Lock()
-	defer s.mutations.Unlock()
+	unlock := s.lockMutation()
+	defer unlock()
 	return s.VFS.Move(id, name, replace...)
 }
 
 func (s *driveFileSystem) Copy(id uuid.UUID, name string, replace ...uuid.UUID) (vfs.Meta, error) {
-	s.mutations.Lock()
-	defer s.mutations.Unlock()
-	return s.VFS.Copy(id, name, replace...)
+	unlock := s.lockMutation()
+	defer unlock()
+	return s.copyWithQuota(id, name, replace...)
 }
 
 func (s *driveFileSystem) WriteComments(id uuid.UUID, comment string) (vfs.Meta, error) {
-	s.mutations.Lock()
-	defer s.mutations.Unlock()
+	unlock := s.lockMutation()
+	defer unlock()
 	return s.VFS.WriteComments(id, comment)
 }
 
 func (s *driveFileSystem) Load(r io.Reader, maxWrites int) error {
-	s.mutations.Lock()
-	defer s.mutations.Unlock()
-	return s.VFS.Load(r, maxWrites)
+	unlock := s.lockMutation()
+	defer unlock()
+	return s.loadWithQuota(r, maxWrites)
 }
 
 type transferReader struct {
@@ -124,10 +142,14 @@ func (r transferReader) Read(p []byte) (int, error) {
 
 // TransferFile은 두 드라이브를 UUID 순서로 잠그고 저널을 사용해 전송을 복구한다.
 func (s DriveSelection) TransferFile(ctx context.Context, dst DriveSelection, req FileTransfer) (FileTransferResult, error) {
-	if s.ID == dst.ID || req.Path == vfs.Root || !path.IsAbs(req.Path) ||
+	if s.ID == dst.ID || s.owner != dst.owner || req.Path == vfs.Root || !path.IsAbs(req.Path) ||
 		path.Clean(req.Path) != req.Path || strings.ContainsAny(req.Path, "\\\x00") ||
 		strings.HasPrefix(path.Base(req.Path), transferStagePrefix) {
 		return FileTransferResult{}, vfs.ErrInvalidPath
+	}
+	if s.quota != nil {
+		s.quota.lock.Lock()
+		defer s.quota.lock.Unlock()
 	}
 	first, second := s, dst
 	if first.ID.String() > second.ID.String() {
@@ -148,6 +170,22 @@ func (s DriveSelection) beginTransfer(ctx context.Context, dst DriveSelection, r
 	}
 	if root.Path == vfs.Root {
 		return FileTransferResult{}, vfs.ErrInvalidPath
+	}
+	if dst.quota != nil {
+		var size int64
+		for _, entry := range entries {
+			if !entry.Meta.IsDir {
+				size += entry.Meta.Size
+			}
+		}
+		if err := dst.quota.checkDriveAdd(size, 0); err != nil {
+			return FileTransferResult{}, err
+		}
+		if !req.Move {
+			if err := dst.quota.checkAdd(size, 0); err != nil {
+				return FileTransferResult{}, err
+			}
+		}
 	}
 	if _, err := dst.VFS.StatByPath(req.Path); err == nil {
 		return FileTransferResult{}, vfs.ErrAlreadyExists

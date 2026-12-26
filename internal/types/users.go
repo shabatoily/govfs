@@ -54,8 +54,12 @@ type BadgerResourceRes struct {
 }
 
 type StorageStatRes struct {
-	Items int   `json:"items"`
-	Size  int64 `json:"size"`
+	Items               int   `json:"items"`
+	Size                int64 `json:"size"`
+	DriveLimitBytes     int64 `json:"driveLimitBytes"`
+	DriveRemainingBytes int64 `json:"driveRemainingBytes"`
+	UserLimitBytes      int64 `json:"userLimitBytes"`
+	UserRemainingBytes  int64 `json:"userRemainingBytes"`
 }
 
 type DriveUsageRes struct {

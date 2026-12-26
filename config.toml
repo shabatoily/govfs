@@ -38,6 +38,8 @@ path = "~/.govfs/system/catalog"
 defaultDriver = "bbolt"
 allowedDrivers = ["bbolt", "badger", "localstorage"]
 maxDrivesPerUser = 5
+maxBytesPerDrive = 0 # 0은 제한 없음
+maxBytesPerUser = 0 # 0은 제한 없음
 idleTimeout = "30m"
 
 [vfs.driver.badger]

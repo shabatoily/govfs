@@ -83,6 +83,8 @@ type VfsConfig struct {
 	DefaultDriver    drivers.DriverType   `json:"defaultDriver"`
 	AllowedDrivers   []drivers.DriverType `json:"allowedDrivers"`
 	MaxDrivesPerUser int                  `json:"maxDrivesPerUser"`
+	MaxBytesPerDrive int64                `json:"maxBytesPerDrive"`
+	MaxBytesPerUser  int64                `json:"maxBytesPerUser"`
 	Driver           drivers.Config       `json:"driver"`
 	Logger           vfsLog.Config        `json:"logger"`
 	IdleTimeout      time.Duration        `json:"idleTimeout"`
