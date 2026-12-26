@@ -390,6 +390,26 @@ Web UI에서는 드라이브 메뉴로 탭의 대상을 변경합니다. CLI에�
 - `/badger`: 선택한 Badger 드라이브의 통계와 키 rotation
 - `/sse`: `GET /sse/subscribe`, `POST /sse/publish/:id?`, client 목록
 
+## 전체 서버 백업과 복구
+
+전체 백업은 서버를 중지한 상태에서 실행합니다. 암호 파일은 안전한 경로에 준비하고 다른 사용자에게 읽기 권한을 주지 마세요.
+
+```bash
+umask 077
+openssl rand -base64 32 > ~/.govfs/backup-password
+govfs service stop
+govfs backup create /secure/path/govfs-backup.tar.gz --password-file ~/.govfs/backup-password
+```
+
+복구할 때는 별도 설정 파일에서 `system.path`와 드라이버 루트들을 새 경로로 지정한 뒤 실행합니다. 기존 경로는 덮어쓰지 않습니다.
+
+```bash
+govfs --config /secure/path/restore-config.toml backup restore \
+  /secure/path/govfs-backup.tar.gz --password-file ~/.govfs/backup-password
+```
+
+복구 후 운영 설정을 복구 경로로 전환하고 서비스를 시작해 관리자 로그인과 드라이브 파일을 확인하세요. 백업 파일에는 시스템 DB와 모든 드라이브가 포함됩니다.
+
 ## 바이너리 업데이트
 
 최초 설치 이후에는 쉘 스크립트 없이 공식 GitHub 릴리즈로 업데이트할 수 있습니다.
