@@ -87,10 +87,20 @@ func (s *DriveStore) prepare(user uuid.UUID, name string, kind drivers.DriverTyp
 	if err := os.MkdirAll(filepath.Dir(dir), privateDirMode); err != nil {
 		return Drive{}, nil, err
 	}
-	if err := os.Mkdir(dir, privateDirMode); err != nil {
+	if _, err := os.Lstat(dir); !errors.Is(err, os.ErrNotExist) {
+		if err == nil {
+			err = os.ErrExist
+		}
 		return Drive{}, nil, err
 	}
-	cleanup := func() error { return os.RemoveAll(dir) }
+	pending, err := s.beginCreate(d)
+	if err != nil {
+		return Drive{}, nil, err
+	}
+	if err := os.Mkdir(dir, privateDirMode); err != nil {
+		return Drive{}, nil, errors.Join(err, s.clearCreate(d.ID))
+	}
+	cleanup := func() error { return s.discardCreate(pending) }
 	fs, err := drivers.New(&cfg)
 	if err == nil {
 		err = fs.Close()
@@ -103,6 +113,13 @@ func (s *DriveStore) prepare(user uuid.UUID, name string, kind drivers.DriverTyp
 
 func driveNameKey(owner uuid.UUID, name string) []byte {
 	return []byte("drive-name:" + owner.String() + ":" + name)
+}
+
+func completeDriveCreate(tx *badgerdb.Txn, d Drive, primary bool) error {
+	if err := RegisterDrive(tx, d, primary); err != nil {
+		return err
+	}
+	return tx.Delete(pendingDriveKey(d.ID))
 }
 
 func RegisterDrive(tx *badgerdb.Txn, d Drive, primary bool) error {
@@ -286,7 +303,7 @@ func (s *DriveStore) Create(owner uuid.UUID, name string, kind drivers.DriverTyp
 	if err != nil {
 		return Drive{}, err
 	}
-	err = s.db.Update(func(tx *badgerdb.Txn) error { return RegisterDrive(tx, d, false) })
+	err = s.db.Update(func(tx *badgerdb.Txn) error { return completeDriveCreate(tx, d, false) })
 	if err != nil {
 		return Drive{}, errors.Join(err, cleanup())
 	}

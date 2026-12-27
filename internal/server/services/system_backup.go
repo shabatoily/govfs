@@ -165,6 +165,19 @@ func validateBackupDestination(destination string, cfg *config.Config) error {
 }
 
 func createCatalogBackup(db *badgerdb.DB) (string, error) {
+	// 생성 중인 저장소는 백업에 포함되지 않으므로 복구 기록만 복제하지 않는다.
+	if err := db.View(func(tx *badgerdb.Txn) error {
+		prefix := []byte(pendingDrivePrefix)
+		it := tx.NewIterator(badgerdb.IteratorOptions{Prefix: prefix})
+		defer it.Close()
+		it.Seek(prefix)
+		if it.ValidForPrefix(prefix) {
+			return errors.New("pending drive creation: start the server to recover before backing up")
+		}
+		return nil
+	}); err != nil {
+		return "", err
+	}
 	file, err := os.CreateTemp("", "govfs-catalog-*.bak")
 	if err != nil {
 		return "", err
