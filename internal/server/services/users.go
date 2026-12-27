@@ -100,7 +100,7 @@ func (s *UserStore) Create(username, password string, role types.Role) (User, er
 		if err := txn.Set(usernameKey(username), user.ID[:]); err != nil {
 			return err
 		}
-		return RegisterDrive(txn, drive, true)
+		return completeDriveCreate(txn, drive, true)
 	})
 	if err != nil {
 		return User{}, errors.Join(err, cleanup())

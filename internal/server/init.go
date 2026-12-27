@@ -58,6 +58,9 @@ func New(cfg *config.Config) (*fiber.App, error) {
 	if err != nil {
 		return nil, errors.Join(err, vfsLogger.Close())
 	}
+	if err := userStore.Drives.RecoverLifecycle(); err != nil {
+		log.Errorf("failed to recover drive lifecycle: %v", err)
+	}
 	drives := services.NewDriveManager(services.DriveManagerConfig{
 		Catalog:     &userStore.Drives,
 		IdleTimeout: cfg.VFS.IdleTimeout,

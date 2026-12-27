@@ -1,9 +1,7 @@
 package services
 
 import (
-	"errors"
 	"os"
-	"path/filepath"
 	"time"
 	"uuid"
 
@@ -52,16 +50,10 @@ func (s *DriveStore) beginDelete(owner, id uuid.UUID) (Drive, error) {
 }
 
 func (s *DriveStore) finishDelete(d Drive) error {
-	root := driverRoot(s.cfg.Driver, d.Driver)
-	if root == "" {
-		return errors.New("missing drive root")
-	}
-	dir, err := os.OpenRoot(root)
-	if err != nil {
+	if err := s.db.Sync(); err != nil {
 		return err
 	}
-	defer dir.Close()
-	if err := dir.RemoveAll(filepath.Join(d.UserID.String(), d.ID.String())); err != nil {
+	if err := removeDriveStorage(d, driverRoot(s.cfg.Driver, d.Driver)); err != nil {
 		return err
 	}
 	return s.db.Update(func(tx *db.Txn) error {
