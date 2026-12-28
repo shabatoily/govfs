@@ -42,11 +42,19 @@ func (h *Handler) Status() error {
 	w.AppendRow(table.Row{result.Users, result.OpenDrives, result.System.Items, result.System.Size})
 	h.cmd.Println(w.Render())
 
+	if result.OpenDriveDetails == nil {
+		h.cmd.Println("Open drive details are unavailable on this server.")
+		return nil
+	}
+	if len(result.OpenDriveDetails) == 0 {
+		h.cmd.Println("No open drives.")
+		return nil
+	}
 	w = table.NewWriter()
-	w.SetTitle("Badger Drives")
-	w.AppendHeader(table.Row{columnUserID, "LSM Size (bytes)", "Vlog Size (bytes)", "Block Cache Max Cost", "Index Cache Max Cost"})
-	for _, drive := range result.BadgerDrives {
-		w.AppendRow(table.Row{drive.UserID, drive.LSMSize, drive.VlogSize, drive.BlockCacheMaxCost, drive.IndexCacheMaxCost})
+	w.SetTitle("Open Drives")
+	w.AppendHeader(table.Row{columnUserID, "Drive ID", "Engine", "In Use"})
+	for _, drive := range result.OpenDriveDetails {
+		w.AppendRow(table.Row{drive.UserID, drive.DriveID, drive.Driver, drive.InUse})
 	}
 	h.cmd.Println(w.Render())
 	return nil

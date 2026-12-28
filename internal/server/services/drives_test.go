@@ -60,6 +60,20 @@ func TestDriveManagerSeparatesUsers(t *testing.T) {
 			if first == second || manager.OpenCount() != 2 {
 				t.Fatal("사용자 드라이브가 분리되지 않았습니다")
 			}
+			_, release, err := manager.Acquire(firstID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			openDrives := manager.OpenDriveDetails()
+			release()
+			if len(openDrives) != 2 {
+				t.Fatalf("열린 드라이브 수 = %d, want 2", len(openDrives))
+			}
+			for _, d := range openDrives {
+				if d.Driver != string(driverType) || d.DriveID != d.UserID || d.InUse != (d.DriveID == firstID) {
+					t.Fatalf("열린 드라이브 상태 = %+v", d)
+				}
+			}
 			if same, err := manager.Drive(firstID); err != nil || same != first {
 				t.Fatalf("동일 사용자 드라이브 재사용 실패: %v", err)
 			}

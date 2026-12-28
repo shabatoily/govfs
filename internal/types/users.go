@@ -38,10 +38,18 @@ type UpdateUserReq struct {
 }
 
 type StatusRes struct {
-	Users        int                 `json:"users"`
-	OpenDrives   int                 `json:"openDrives"`
-	System       StorageStatRes      `json:"system"`
-	BadgerDrives []BadgerResourceRes `json:"badgerDrives"`
+	Users            int                 `json:"users"`
+	OpenDrives       int                 `json:"openDrives"`
+	System           StorageStatRes      `json:"system"`
+	BadgerDrives     []BadgerResourceRes `json:"badgerDrives"`
+	OpenDriveDetails []OpenDriveRes      `json:"openDriveDetails"`
+}
+
+type OpenDriveRes struct {
+	DriveID uuid.UUID `json:"driveId" swaggertype:"string"`
+	UserID  uuid.UUID `json:"userId" swaggertype:"string"`
+	Driver  string    `json:"driver"`
+	InUse   bool      `json:"inUse"`
 }
 
 type BadgerResourceRes struct {

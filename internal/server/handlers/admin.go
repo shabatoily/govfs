@@ -136,8 +136,10 @@ func (h *AdminHandler) Status(c fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
+	openDrives := h.drives.OpenDriveDetails()
 	return c.JSON(types.StatusRes{
-		Users: users, OpenDrives: h.drives.OpenCount(), System: system, BadgerDrives: badgerDrives,
+		Users: users, OpenDrives: len(openDrives), System: system,
+		OpenDriveDetails: openDrives, BadgerDrives: badgerDrives,
 	})
 }
 

@@ -399,6 +399,23 @@ const docTemplate = `{
                 },
                 "type": "object"
             },
+            "types.OpenDriveRes": {
+                "properties": {
+                    "driveId": {
+                        "type": "string"
+                    },
+                    "driver": {
+                        "type": "string"
+                    },
+                    "inUse": {
+                        "type": "boolean"
+                    },
+                    "userId": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
             "types.Role": {
                 "enum": [
                     "admin",
@@ -503,6 +520,13 @@ const docTemplate = `{
                     "badgerDrives": {
                         "items": {
                             "$ref": "#/components/schemas/types.BadgerResourceRes"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "openDriveDetails": {
+                        "items": {
+                            "$ref": "#/components/schemas/types.OpenDriveRes"
                         },
                         "type": "array",
                         "uniqueItems": false

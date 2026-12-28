@@ -5,7 +5,15 @@
         users: number;
         openDrives: number;
         system: { items: number; size: number };
+        openDriveDetails?: OpenDrive[];
         badgerDrives: BadgerDrive[];
+    }
+
+    interface OpenDrive {
+        userId: string;
+        driveId: string;
+        driver: string;
+        inUse: boolean;
     }
 
     interface BadgerDrive {
@@ -84,8 +92,39 @@
                 <div class="rounded bg-gray-900 p-3">System items<br /><strong>{status.system.items}</strong></div>
                 <div class="rounded bg-gray-900 p-3">System size<br /><strong>{formatBytes(status.system.size)}</strong></div>
             </div>
+            <section class="mb-5 overflow-hidden rounded bg-gray-900 text-sm">
+                <h3 class="p-3 font-semibold text-white">Open drives</h3>
+                {#if status.openDriveDetails?.length}
+                    <div class="overflow-auto">
+                        <table class="w-full text-left">
+                            <thead class="text-gray-400">
+                                <tr>
+                                    <th class="p-3">User ID</th>
+                                    <th class="p-3">Drive ID</th>
+                                    <th class="p-3">Engine</th>
+                                    <th class="p-3">In use</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {#each status.openDriveDetails as drive (drive.driveId)}
+                                    <tr class="border-t border-gray-700">
+                                        <td class="p-3 font-mono text-xs">{drive.userId}</td>
+                                        <td class="p-3 font-mono text-xs">{drive.driveId}</td>
+                                        <td class="p-3">{drive.driver}</td>
+                                        <td class="p-3">{drive.inUse ? "Yes" : "No"}</td>
+                                    </tr>
+                                {/each}
+                            </tbody>
+                        </table>
+                    </div>
+                {:else}
+                    <p class="px-3 pb-3 text-gray-400">
+                        {status.openDriveDetails ? "No open drives" : "Open drive details are unavailable on this server"}
+                    </p>
+                {/if}
+            </section>
             <details class="mb-5 overflow-hidden rounded bg-gray-900 text-sm">
-                <summary class="cursor-pointer p-3 font-semibold text-white">Open Badger drives</summary>
+                <summary class="cursor-pointer p-3 font-semibold text-white">Badger diagnostics</summary>
                 {#if status.badgerDrives.length}
                     <div class="overflow-auto">
                         <table class="w-full text-left">
