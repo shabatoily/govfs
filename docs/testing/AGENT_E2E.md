@@ -114,7 +114,7 @@ go build -o "$RUN_DIR/bin/govfs-cli" ./cmd/govfs-cli
 "$RUN_DIR/bin/govfs-cli" --config "$RUN_DIR/badger/client" login
 ```
 
-대화형 터미널에서 테스트 서버 주소와 계정을 입력한다. 현재 CLI는 `--config` 값 아래 `.govfs/config`를 사용하므로 파일 경로나 `.govfs` 자체를 넘기지 않는다. 로그인은 MCP가 시작되기 전에 끝내며, 만료되면 재로그인하고 MCP를 다시 연결한다.
+대화형 터미널에서 테스트 서버 주소와 계정을 입력한다. 현재 CLI는 `--config` 값 아래 `.govfs/cli/session.toml`을 사용하므로 파일 경로나 `.govfs` 자체를 넘기지 않는다. 로그인은 MCP가 시작되기 전에 끝내며, 만료되면 재로그인하고 MCP를 다시 연결한다.
 
 Codex 설정의 예시다. 실제 실행 경로로 치환하고 LocalStorage 차례에는 해당 `client` 경로를 사용한다.
 

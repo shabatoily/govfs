@@ -11,10 +11,14 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/pelletier/go-toml/v2"
 	"github.com/spf13/cobra"
+	"github.com/stretchr/testify/require"
 
 	"github.com/shabatoily/govfs/internal/config"
+	"github.com/shabatoily/govfs/internal/types"
 )
 
 func TestSetUserConfigUsesPrivatePermissions(t *testing.T) {
@@ -23,11 +27,11 @@ func TestSetUserConfigUsesPrivatePermissions(t *testing.T) {
 	if err := root.PersistentFlags().Set("config", base); err != nil {
 		t.Fatal(err)
 	}
-	dir := filepath.Join(base, ".govfs")
-	if err := os.Mkdir(dir, 0o700); err != nil {
+	dir := filepath.Join(base, ".govfs", "cli")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(dir, "config")
+	path := filepath.Join(dir, "session.toml")
 	if err := os.WriteFile(path, nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -41,6 +45,29 @@ func TestSetUserConfigUsesPrivatePermissions(t *testing.T) {
 	if info.Mode().Perm() != 0o600 {
 		t.Fatalf("설정 파일 권한 = %o", info.Mode().Perm())
 	}
+}
+
+func TestLegacySessionRequiresLogin(t *testing.T) {
+	root := NewRootCommand(config.AppInfo{Name: "govfs-cli"})
+	base := t.TempDir()
+	require.NoError(t, root.PersistentFlags().Set("config", base))
+	dir := filepath.Join(base, ".govfs")
+	require.NoError(t, os.MkdirAll(dir, 0o700))
+	path := filepath.Join(dir, "config")
+	legacy := UserConfig{Username: "legacy", ServerURL: "http://localhost:3000", TokenInfo: TokenInfo{
+		TokenRes: types.TokenRes{Token: "legacy-token", ExpiresAt: time.Now().Add(time.Hour).UTC()},
+	}}
+	data, err := toml.Marshal(legacy)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(path, data, 0o600))
+
+	_, err = NewAuthenticatedClient(root)
+	require.ErrorIs(t, err, os.ErrNotExist)
+	require.ErrorContains(t, err, "run govfs-cli login")
+	require.NoFileExists(t, filepath.Join(dir, "cli", "session.toml"))
+	saved, err := os.ReadFile(path)
+	require.NoError(t, err)
+	require.Equal(t, data, saved)
 }
 
 func TestVersionWithoutConfig(t *testing.T) {

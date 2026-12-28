@@ -14,7 +14,6 @@ import (
 	"uuid"
 
 	"github.com/pelletier/go-toml/v2"
-	vfs "github.com/shabatoily/govfs"
 	"github.com/shabatoily/govfs/internal/client"
 	"github.com/shabatoily/govfs/internal/config"
 	"github.com/shabatoily/govfs/internal/types"
@@ -23,7 +22,8 @@ import (
 
 const (
 	// defaultServerURL은 서버 접속 시 사용되는 기본 주소입니다.
-	defaultServerURL = "http://localhost:3000"
+	defaultServerURL      = "http://localhost:3000"
+	privateSessionDirMode = 0o700
 )
 
 // UserConfig는 CLI 클라이언트가 서버에 접속하기 위해 필요한 사용자 설정을 정의합니다.
@@ -46,44 +46,41 @@ func (t TokenInfo) IsExpired() bool {
 	return t.ExpiresAt.Before(time.Now())
 }
 
-// GetUserConfig는 로컬 파일 시스템에서 사용자 설정 파일을 읽어 반환합니다.
+// GetUserConfig는 CLI 세션 파일을 읽습니다.
 func GetUserConfig(cmd *cobra.Command) (UserConfig, error) {
-	var userConfig UserConfig
-	configPath, err := userConfigDir(cmd)
+	var u UserConfig
+	path, err := sessionPath(cmd)
 	if err != nil {
-		return userConfig, err
+		return u, err
 	}
-
-	file, err := os.Open(filepath.Join(configPath, "config"))
+	file, err := os.Open(path)
 	if err != nil {
-		return userConfig, err
+		return u, err
 	}
 	defer file.Close()
-
-	err = toml.NewDecoder(file).Decode(&userConfig)
-
-	return userConfig, err
+	err = toml.NewDecoder(file).Decode(&u)
+	return u, err
 }
 
-// setUserConfig는 사용자 설정을 로컬 파일 시스템에 저장합니다.
+// setUserConfig는 CLI 세션을 원자적으로 저장합니다.
 func setUserConfig(cmd *cobra.Command, u *UserConfig) error {
-	configPath, err := userConfigDir(cmd)
+	path, err := sessionPath(cmd)
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(configPath, vfs.DefaultDirMode); err != nil {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, privateSessionDirMode); err != nil {
 		return err
 	}
-	file, err := os.OpenFile(filepath.Join(configPath, "config"), os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	file, err := os.CreateTemp(dir, ".session-*")
 	if err != nil {
 		return err
 	}
-	defer file.Close()
-	if err := file.Chmod(0o600); err != nil {
+	defer os.Remove(file.Name())
+	if err := errors.Join(toml.NewEncoder(file).Encode(u), file.Close()); err != nil {
 		return err
 	}
-
-	return toml.NewEncoder(file).Encode(u)
+	return os.Rename(file.Name(), path)
 }
 
 func newLoginCommand() *cobra.Command {
@@ -134,7 +131,8 @@ func NewRootCommand(appInfo config.AppInfo) *cobra.Command {
 	}
 
 	root.PersistentFlags().String("drive", "", "drive UUID for file commands and the MCP session")
-	root.PersistentFlags().StringP("config", "c", "", "base directory for session storage (default: home directory; uses .govfs/config)")
+	root.PersistentFlags().StringP("config", "c", "",
+		"base directory for .govfs/cli/session.toml (default: home directory)")
 
 	root.AddCommand(newInfoCommand(appInfo))
 
@@ -208,8 +206,8 @@ func promptLogin(cmd *cobra.Command) error {
 	return nil
 }
 
-// userConfigDir는 플래그 입력을 변경하지 않고 세션 저장 경로를 계산합니다.
-func userConfigDir(cmd *cobra.Command) (string, error) {
+// sessionPath는 플래그로 지정한 기준 디렉터리에서 CLI 세션 경로를 계산합니다.
+func sessionPath(cmd *cobra.Command) (string, error) {
 	baseDir, err := cmd.Root().PersistentFlags().GetString("config")
 	if err != nil {
 		return "", err
@@ -220,22 +218,22 @@ func userConfigDir(cmd *cobra.Command) (string, error) {
 			return "", err
 		}
 	}
-	return filepath.Join(baseDir, ".govfs"), nil
+	return filepath.Join(baseDir, ".govfs", "cli", "session.toml"), nil
 }
 
 // NewAuthenticatedClient는 저장된 세션을 읽고 서버에서 인증을 확인합니다.
 func NewAuthenticatedClient(cmd *cobra.Command) (*client.Client, error) {
 	u, err := GetUserConfig(cmd)
 	if err != nil {
-		return nil, fmt.Errorf("not logged in: run govfs login: %w", err)
+		return nil, fmt.Errorf("not logged in: run govfs-cli login: %w", err)
 	}
 	if u.TokenInfo.IsExpired() {
-		return nil, errors.New("session expired: run govfs login")
+		return nil, errors.New("session expired: run govfs-cli login")
 	}
 	c := client.New(u.ServerURL)
 	c.SetToken(u.TokenInfo.Token)
 	if _, err := c.Auth().Me(cmd.Context()); err != nil {
-		return nil, fmt.Errorf("session invalid: run govfs login: %w", err)
+		return nil, fmt.Errorf("session invalid: run govfs-cli login: %w", err)
 	}
 	if raw, _ := cmd.Flags().GetString("drive"); raw != "" || cmd.Flags().Changed("drive") {
 		id, err := uuid.Parse(raw)

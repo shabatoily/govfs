@@ -174,7 +174,7 @@ go run ./cmd/govfs-cli --config /tmp/govfs-cli-test login
 
 ```bash
 go run ./cmd/govfs-cli --config /tmp/govfs-cli-test ls /
-sed -n '1,120p' /tmp/govfs-cli-test/.govfs/config
+sed -n '1,120p' /tmp/govfs-cli-test/.govfs/cli/session.toml
 ```
 
 세션 파일에는 서버 URL, 사용자 이름, access token과 만료 시각만 있어야 하며 비밀번호가 없어야 한다.
