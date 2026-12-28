@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"os"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 	"uuid"
@@ -26,6 +28,7 @@ type driveEntry struct {
 	mutations      *sync.Mutex
 	closed         chan error
 	owner          uuid.UUID
+	driver         string
 	drive          vfs.VFS
 	lastUsed       time.Time
 	users          int
@@ -116,7 +119,7 @@ func (m *DriveManager) driveLocked(d Drive) (vfs.VFS, error) {
 	if err != nil {
 		return nil, err
 	}
-	m.drives[d.ID] = driveEntry{mutations: new(sync.Mutex), owner: d.UserID, drive: drive, lastUsed: time.Now()}
+	m.drives[d.ID] = driveEntry{mutations: new(sync.Mutex), owner: d.UserID, driver: string(d.Driver), drive: drive, lastUsed: time.Now()}
 	return drive, nil
 }
 
@@ -227,6 +230,22 @@ func (m *DriveManager) OpenCount() int {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return len(m.drives)
+}
+
+// OpenDriveDetails는 저장소를 새로 열지 않고 열린 드라이브의 상태를 반환합니다.
+func (m *DriveManager) OpenDriveDetails() []types.OpenDriveRes {
+	m.mu.Lock()
+	drives := make([]types.OpenDriveRes, 0, len(m.drives))
+	for id, entry := range m.drives {
+		drives = append(drives, types.OpenDriveRes{
+			DriveID: id, UserID: entry.owner, Driver: entry.driver, InUse: entry.users > 0,
+		})
+	}
+	m.mu.Unlock()
+	slices.SortFunc(drives, func(a, b types.OpenDriveRes) int {
+		return strings.Compare(a.DriveID.String(), b.DriveID.String())
+	})
+	return drives
 }
 
 // BadgerResources는 열려 있는 Badger 드라이브의 리소스 현황을 반환합니다.

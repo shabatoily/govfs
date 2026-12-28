@@ -137,7 +137,8 @@ curl -H "Authorization: Bearer $TOKEN" -H "X-Drive-ID: $DRIVE_ID" "$SERVER/vfs/?
   MCP는 구독 응답에서 확인한 UUID를 세션 동안 유지한다. CLI 복원은 대상 이름과 UUID를 출력한다.
 - SSE의 `subscribe`, `publish`, `clients`는 `X-Drive-ID` 또는 브라우저용 `driveId` 쿼리로 드라이브를 지정한다.
   연결과 이벤트 모두 사용자 UUID와 드라이브 UUID가 일치해야 한다. 감사 기록에서 적용된 드라이브 UUID를 확인할 수 있다.
-- 관리자 상태 API는 열린 Badger 드라이브별 ID와 리소스 지표를 제공한다.
+- 관리자 상태 API는 열린 드라이브의 소유자 UUID, 드라이브 UUID, 엔진, 사용 중 여부를 제공한다.
+  Badger의 LSM·VLog·캐시 지표는 별도 진단 정보로 제공한다.
   사용자 상태 API는 드라이브별 파일 사용량과 사용자 합계를 반환한다.
 - 백업과 복원은 해당 요청에서 선택한 한 드라이브만 사용한다. 백업과 복원에는 같은 저장 엔진을 사용한다.
 - 같은 드라이브에서는 기존 VFS 복사·이동을 쓴다. 드라이브 간 전송은 `POST /vfs/:id/transfer`를 사용한다.

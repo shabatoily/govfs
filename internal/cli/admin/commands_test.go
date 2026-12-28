@@ -71,8 +71,10 @@ func TestAdminCommands(t *testing.T) {
 					user := types.UserRes{Username: "alice", Role: types.RoleAdmin}
 					switch {
 					case tt.path == "/admin/status":
-						response = types.StatusRes{Users: 3, System: types.StorageStatRes{Items: 12, Size: 4096},
-							BadgerDrives: []types.BadgerResourceRes{{LSMSize: 8192}}}
+						response = types.StatusRes{
+							Users: 3, OpenDrives: 2, System: types.StorageStatRes{Items: 12, Size: 4096},
+							OpenDriveDetails: []types.OpenDriveRes{{Driver: "bbolt", InUse: true}, {Driver: "localstorage"}},
+						}
 					case tt.path == "/admin/events":
 						response = types.UserEventPageRes{Items: []types.UserEventRes{{Username: "alice", Action: "login", Status: 200}}, Page: 2, PageSize: 5, Total: 7}
 					case tt.path == "/admin/system/entries":
@@ -117,7 +119,7 @@ func TestAdminCommands(t *testing.T) {
 				expected := "alice"
 				switch tt.path {
 				case "/admin/status":
-					expected = "8192"
+					expected = "localstorage"
 				case "/admin/events":
 					expected = "Page: 2 | Page size: 5 | Total: 7"
 				case "/admin/system/entries":
