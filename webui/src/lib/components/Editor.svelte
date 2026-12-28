@@ -66,7 +66,7 @@
             isDirty = false;
         } catch (e) {
             console.error("Save failed", e);
-            alert("저장 실패: " + e);
+            alert("Failed to save: " + e);
         }
     }
 
@@ -145,7 +145,7 @@
                 >{/if}
         </div>
         <button onclick={saveContent} disabled={!canSave} class={saveBtnClass}>
-            저장 (Cmd+S)
+            Save (Cmd+S)
         </button>
     </div>
 

@@ -69,17 +69,17 @@ export class AppState {
         this.driveError = "";
         try {
             const response = await fetch("/drives");
-            if (!response.ok) throw new Error("드라이브 목록을 불러오지 못했습니다.");
+            if (!response.ok) throw new Error("Failed to load drives.");
             const { drives, defaultDriveId } = await response.json();
             this.drives = drives.filter((drive: Drive) => drive.status === "ready");
             const requested = new URLSearchParams(location.search).get("drive") ?? defaultDriveId;
             if (!this.drives.some(drive => drive.id === requested)) {
-                this.driveError = "선택한 드라이브를 사용할 수 없습니다.";
+                this.driveError = "The selected drive is unavailable.";
                 return;
             }
             this.driveId = requested;
         } catch (err) {
-            this.driveError = err instanceof Error ? err.message : "드라이브 목록을 불러오지 못했습니다.";
+            this.driveError = err instanceof Error ? err.message : "Failed to load drives.";
         }
     }
 
