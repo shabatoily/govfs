@@ -33,7 +33,8 @@ COPY . .
 
 COPY --from=node /webui/dist ./webui/dist
 
-RUN go build -trimpath -ldflags="-s -w -X 'github.com/shabatoily/govfs/pkg/version.version=${VERSION}' -X 'github.com/shabatoily/govfs/pkg/version.buildTime=${BUILD_TIME}'" -o govfs ./cmd/govfs
+RUN sh scripts/third-party-notices webui/dist/THIRD_PARTY_NOTICES.txt && \
+    go build -trimpath -ldflags="-s -w -X 'github.com/shabatoily/govfs/pkg/version.version=${VERSION}' -X 'github.com/shabatoily/govfs/pkg/version.buildTime=${BUILD_TIME}'" -o govfs ./cmd/govfs
 
 FROM base AS govfs
 
@@ -50,6 +51,7 @@ USER govfs
 
 COPY --from=go /govfs/govfs /usr/local/bin/govfs
 COPY --from=go /govfs/config.toml /etc/govfs/config.toml
+COPY --from=go /govfs/webui/dist/THIRD_PARTY_NOTICES.txt /usr/local/share/doc/govfs/THIRD_PARTY_NOTICES.txt
 
 EXPOSE ${SERVER_PORT}
 

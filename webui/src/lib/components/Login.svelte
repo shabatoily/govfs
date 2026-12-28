@@ -85,5 +85,8 @@
                 Login
             </button>
         </form>
+        <div class="mt-4 text-center text-xs">
+            <a href="/THIRD_PARTY_NOTICES.txt" class="text-gray-400 underline hover:text-white">Third-party licenses</a>
+        </div>
     </div>
 </div>

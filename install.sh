@@ -18,9 +18,12 @@ BIN_DIR="$APP_DIR/bin"
 INSTALL_PATH="$BIN_DIR/$APP_NAME"
 CLI_INSTALL_PATH="$BIN_DIR/$CLI_NAME"
 CONFIG_PATH="$APP_DIR/config.toml"
+NOTICE_NAME="THIRD_PARTY_NOTICES.txt"
+NOTICE_PATH="$APP_DIR/$NOTICE_NAME"
 BIN_URL="https://github.com/${GITHUB_REPO}/releases/latest/download/${BIN_NAME}"
 CLI_BIN_URL="https://github.com/${GITHUB_REPO}/releases/latest/download/${CLI_BIN_NAME}"
 CONFIG_URL="https://github.com/${GITHUB_REPO}/releases/latest/download/config.toml"
+NOTICE_URL="https://github.com/${GITHUB_REPO}/releases/latest/download/$NOTICE_NAME"
 
 echo "🚀 Starting installation for ${GITHUB_REPO}..."
 echo "📍 Workspace: $APP_DIR"
@@ -55,8 +58,9 @@ fi
 TMP_DIR="$(mktemp -d "$BIN_DIR/.install.XXXXXXXX")"
 TMP_BIN="$TMP_DIR/$BIN_NAME"
 TMP_CLI_BIN="$TMP_DIR/$CLI_BIN_NAME"
+TMP_NOTICE="$TMP_DIR/$NOTICE_NAME"
 cleanup() {
-    rm -f "$TMP_BIN" "$TMP_CLI_BIN"
+    rm -f "$TMP_BIN" "$TMP_CLI_BIN" "$TMP_NOTICE"
     rmdir "$TMP_DIR"
 }
 trap cleanup EXIT
@@ -75,16 +79,30 @@ else
     wget -qO "$TMP_CLI_BIN" "$CLI_BIN_URL" || { echo "❌ Error: Failed to download CLI binary $CLI_BIN_NAME."; exit 1; }
 fi
 
+echo "📥 Downloading third-party notices..."
+if ! (
+    if command -v curl >/dev/null 2>&1; then
+        curl -sfL "$NOTICE_URL" -o "$TMP_NOTICE"
+    else
+        wget -qO "$TMP_NOTICE" "$NOTICE_URL"
+    fi
+) || [[ ! -s "$TMP_NOTICE" ]]; then
+    echo "❌ Error: Failed to download $NOTICE_NAME from the release."
+    exit 1
+fi
+
 chmod +x "$TMP_BIN" "$TMP_CLI_BIN"
 echo "📦 Versions to install:"
 "$TMP_BIN" version
 "$TMP_CLI_BIN" info
 
 echo "⚙️  Installing binaries to $BIN_DIR..."
+mv -f "$TMP_NOTICE" "$NOTICE_PATH"
 mv -f "$TMP_BIN" "$INSTALL_PATH"
 mv -f "$TMP_CLI_BIN" "$CLI_INSTALL_PATH"
 
 echo "✅ Installation successful!"
+echo "📄 Third-party notices: $NOTICE_PATH"
 echo "📦 Installed versions:"
 "$INSTALL_PATH" version
 "$CLI_INSTALL_PATH" info

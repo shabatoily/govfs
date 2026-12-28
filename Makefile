@@ -6,6 +6,7 @@ PRJ_DESC=$(PRJ_NAME) Deployment and Development Makefile.
 
 SUPPORTED_OS=linux darwin
 SUPPORTED_ARCH=amd64 arm64
+NOTICE_FILE=THIRD_PARTY_NOTICES.txt
 DOCKER_PLATFORMS=linux/amd64,linux/arm64
 
 DATE_UTC=$(shell date +"%Y-%m-%dT%H:%M:%S%z")
@@ -90,7 +91,7 @@ benchmark:
 build: os ?= $(OS)
 build: arch ?= $(ARCH)
 build: tag ?= $(VERSION)
-build: build-webui
+build: build-notices
 build:
 	@echo "[build] building for $(os)/$(arch) at $(DATE_UTC)"
 	@echo "[build] tag: $(tag)"
@@ -125,6 +126,11 @@ build-webui:
 	@echo "[build-webui] yarn build"
 	@cd webui && yarn build
 	@echo "[build-webui] complete build-webui"
+
+##build-notices: build Web UI and collect third-party notices
+.PHONY: build-notices
+build-notices: build-webui
+	@sh scripts/third-party-notices webui/dist/$(NOTICE_FILE) $(foreach os,$(SUPPORTED_OS),$(foreach arch,$(SUPPORTED_ARCH),$(os)/$(arch)))
 
 ##clean: clean project build and cache
 .PHONY: clean
@@ -200,11 +206,12 @@ release:
 		$(foreach arch, $(SUPPORTED_ARCH), \
 			$(MAKE) build os=$(os) arch=$(arch) tag=$(tag) && \
 			cp bin/$(PRJ_NAME)-$(os)-$(arch) release/ && \
-			cp bin/$(PRJ_NAME)-cli-$(os)-$(arch) release/ ; \
+			cp bin/$(PRJ_NAME)-cli-$(os)-$(arch) release/ || exit $$? ; \
 		) \
 	)
 	@cp config.toml release/config.toml
-	@cd release && shasum -a 256 govfs-* > checksums.txt
+	@cp webui/dist/$(NOTICE_FILE) release/$(NOTICE_FILE)
+	@cd release && shasum -a 256 govfs-* $(NOTICE_FILE) > checksums.txt
 
 ##release-docker tag={tag [v1.0.0]}: release application
 .PHONY: release-docker
