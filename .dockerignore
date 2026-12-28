@@ -10,5 +10,6 @@ data
 bin
 release
 tools
-scripts
+scripts/*
+!scripts/third-party-notices
 .env

@@ -1,0 +1,82 @@
+#!/bin/sh
+set -eu
+
+# Vite가 생성한 웹 고지에 배포 바이너리의 Go 고지를 추가합니다.
+notice=$1
+shift
+test -s "$notice"
+if [ "$#" -eq 0 ]; then
+    set -- "$(go env GOOS)/$(go env GOARCH)"
+fi
+
+work=$(mktemp -d "$(dirname "$notice")/.notices.XXXXXXXX")
+trap 'rm -rf "$work"' EXIT
+export LC_ALL=C
+
+for target do
+    GOOS="${target%/*}" GOARCH="${target#*/}" CGO_ENABLED=0 go list -mod=readonly -deps \
+        -f '{{if .Module}}{{if not .Module.Main}}{{.Module.Path}}|{{.Module.Version}}|{{.Module.Dir}}|{{.Dir}}{{end}}{{else if .Standard}}Go|standard library||{{.Dir}}{{end}}' \
+        ./cmd/govfs ./cmd/govfs-cli >> "$work/packages"
+done
+
+# 모듈 루트와 실제 빌드에 포함되는 패키지의 상위 경로에 있는 고지를 수집합니다.
+goroot=$(go env GOROOT)
+goroot_license=$goroot
+if [ ! -f "$goroot/LICENSE" ]; then
+    goroot_license=$(dirname "$goroot")
+fi
+awk -F '|' -v vendor="$goroot/src/vendor" '
+    NF != 4 { next }
+    $1 == "Go" {
+        if (index($4, vendor "/") != 1) next
+        $1 = "Go toolchain vendor"
+        $3 = vendor
+        $2 = ""
+    }
+    {
+        dir = $4
+        while (dir != $3 && index(dir, $3 "/") == 1) {
+            print $1 "|" $2 "|" $3 "|" dir
+            sub("/[^/]+$", "", dir)
+        }
+        if ($1 != "Go toolchain vendor") print $1 "|" $2 "|" $3 "|" $3
+    }
+' "$work/packages" > "$work/paths"
+sort -u "$work/paths" > "$work/sorted"
+
+print_file() {
+    printf '\n--- %s ---\n\n' "$1"
+    cat "$2"
+    printf '\n'
+}
+
+{
+    cat "$notice"
+    printf '\n\n# Go binaries\n'
+    printf '\n## Go standard library (%s)\n' "$(go env GOVERSION)"
+    print_file LICENSE "$goroot_license/LICENSE"
+    if [ -f "$goroot/PATENTS" ]; then
+        print_file PATENTS "$goroot/PATENTS"
+    fi
+    previous=
+    while IFS='|' read -r module version root dir; do
+        if [ "$module" != "$previous" ]; then
+            printf '\n## %s %s\n' "$module" "$version"
+            previous=$module
+        fi
+        found=false
+        for file in "$dir"/LICENSE* "$dir"/LICENCE* "$dir"/COPYING* "$dir"/NOTICE* "$dir"/PATENTS* "$dir"/UNLICENSE*; do
+            [ -f "$file" ] || continue
+            print_file "${file#"$root"/}" "$file"
+            case ${file##*/} in
+                LICENSE*|LICENCE*|COPYING*|UNLICENSE*) found=true ;;
+            esac
+        done
+        if [ "$dir" = "$root" ] && [ "$found" = false ]; then
+            printf 'Missing license for %s %s\n' "$module" "$version" >&2
+            exit 1
+        fi
+    done < "$work/sorted"
+} > "$work/notice"
+
+mv "$work/notice" "$notice"

@@ -40,8 +40,8 @@ jobs:
       - name: Install dependencies
         run: yarn --cwd webui install --frozen-lockfile
 
-      - name: Build Web UI
-        run: make build-webui
+      - name: Build Web UI and third-party notices
+        run: make build-notices
 
       - name: Build Go packages
         run: go build ./...

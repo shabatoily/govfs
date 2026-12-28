@@ -96,6 +96,13 @@ make build os=linux arch=amd64
 제공하지 않습니다. `make swag`로 API 주석에서 문서를 생성할 수 있으며, 생성 결과는
 `docs/swagger.json`, `docs/swagger.yaml`에 저장됩니다.
 
+### Third-party licenses
+
+릴리즈에는 `THIRD_PARTY_NOTICES.txt`가 포함됩니다. 설치 스크립트는
+`~/.govfs/THIRD_PARTY_NOTICES.txt`에, Docker 이미지는
+`/usr/local/share/doc/govfs/THIRD_PARTY_NOTICES.txt`에 제공합니다.
+웹 UI의 로그인 화면에서도 **Third-party licenses** 링크로 볼 수 있습니다.
+
 ## Server Setup
 
 > 기존 단일 드라이브 설치는 [드라이브 마이그레이션 가이드](docs/maintenance/DRIVE_MIGRATION.md)를 따르세요.
