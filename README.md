@@ -284,8 +284,8 @@ go run ./cmd/govfs-cli login
 
 로그인 성공 시 서버 URL, 사용자 이름, access token과 만료 시각이 mode `0600`의
 `~/.govfs/cli/session.toml`에 저장됩니다. 비밀번호는 저장되지 않습니다. Token이 없거나
-만료되면 다시 `govfs-cli login`을 실행해야 합니다. 새 세션 파일이 없으면 기존
-`~/.govfs/config`의 만료되지 않은 세션을 자동으로 이전하며, 이전 파일은 보존합니다.
+만료되면 다시 `govfs-cli login`을 실행해야 합니다. 이전 버전에서 업그레이드한 뒤
+새 경로에 세션이 없다면 `govfs-cli login`으로 로그인하세요.
 
 주요 명령은 다음과 같습니다.
 

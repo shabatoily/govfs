@@ -46,36 +46,13 @@ func (t TokenInfo) IsExpired() bool {
 	return t.ExpiresAt.Before(time.Now())
 }
 
-// GetUserConfig는 새 세션 파일을 읽고, 없으면 유효한 이전 세션을 가져옵니다.
+// GetUserConfig는 CLI 세션 파일을 읽습니다.
 func GetUserConfig(cmd *cobra.Command) (UserConfig, error) {
-	base, err := userConfigDir(cmd)
-	if err != nil {
-		return UserConfig{}, err
-	}
-	path := sessionPath(base)
-	u, err := readUserConfig(path)
-	if !errors.Is(err, os.ErrNotExist) {
-		return u, err
-	}
-	u, err = readUserConfig(filepath.Join(base, "config"))
-	if err != nil || u.ServerURL == "" || u.TokenInfo.Token == "" || u.TokenInfo.IsExpired() {
-		return u, err
-	}
-	if err := writeUserConfig(path, &u, true); errors.Is(err, os.ErrExist) {
-		// 먼저 완료한 로그인이나 이전 작업의 세션을 사용합니다.
-		return readUserConfig(path)
-	} else if err != nil {
-		return UserConfig{}, fmt.Errorf("migrate CLI session: %w", err)
-	}
-	return u, nil
-}
-
-func sessionPath(base string) string {
-	return filepath.Join(base, "cli", "session.toml")
-}
-
-func readUserConfig(path string) (UserConfig, error) {
 	var u UserConfig
+	path, err := sessionPath(cmd)
+	if err != nil {
+		return u, err
+	}
 	file, err := os.Open(path)
 	if err != nil {
 		return u, err
@@ -85,16 +62,12 @@ func readUserConfig(path string) (UserConfig, error) {
 	return u, err
 }
 
-// setUserConfig는 새 CLI 세션을 원자적으로 저장합니다.
+// setUserConfig는 CLI 세션을 원자적으로 저장합니다.
 func setUserConfig(cmd *cobra.Command, u *UserConfig) error {
-	base, err := userConfigDir(cmd)
+	path, err := sessionPath(cmd)
 	if err != nil {
 		return err
 	}
-	return writeUserConfig(sessionPath(base), u, false)
-}
-
-func writeUserConfig(path string, u *UserConfig, migrate bool) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, privateSessionDirMode); err != nil {
 		return err
@@ -106,9 +79,6 @@ func writeUserConfig(path string, u *UserConfig, migrate bool) error {
 	defer os.Remove(file.Name())
 	if err := errors.Join(toml.NewEncoder(file).Encode(u), file.Close()); err != nil {
 		return err
-	}
-	if migrate {
-		return os.Link(file.Name(), path)
 	}
 	return os.Rename(file.Name(), path)
 }
@@ -236,8 +206,8 @@ func promptLogin(cmd *cobra.Command) error {
 	return nil
 }
 
-// userConfigDir는 플래그 입력을 변경하지 않고 세션 저장 경로를 계산합니다.
-func userConfigDir(cmd *cobra.Command) (string, error) {
+// sessionPath는 플래그로 지정한 기준 디렉터리에서 CLI 세션 경로를 계산합니다.
+func sessionPath(cmd *cobra.Command) (string, error) {
 	baseDir, err := cmd.Root().PersistentFlags().GetString("config")
 	if err != nil {
 		return "", err
@@ -248,7 +218,7 @@ func userConfigDir(cmd *cobra.Command) (string, error) {
 			return "", err
 		}
 	}
-	return filepath.Join(baseDir, ".govfs"), nil
+	return filepath.Join(baseDir, ".govfs", "cli", "session.toml"), nil
 }
 
 // NewAuthenticatedClient는 저장된 세션을 읽고 서버에서 인증을 확인합니다.
