@@ -6,23 +6,20 @@
         openDrives: number;
         system: { items: number; size: number };
         openDriveDetails?: OpenDrive[];
-        badgerDrives: BadgerDrive[];
     }
 
     interface OpenDrive {
         userId: string;
         driveId: string;
         driver: string;
-        inUse: boolean;
     }
 
-    interface BadgerDrive {
-        userId: string;
-        driveId: string;
-        lsmSize: number;
-        vlogSize: number;
-        blockCacheMaxCost: number;
-        indexCacheMaxCost: number;
+    interface UserEvent {
+        id: string;
+        username: string;
+        action: string;
+        status: number;
+        createdAt: string;
     }
 
     interface SystemEntry {
@@ -31,17 +28,22 @@
         value: unknown;
     }
 
-    interface SystemEntryPage {
-        items: SystemEntry[];
+    interface Page<T> {
+        items: T[];
         page: number;
-        pageSize: number;
         total: number;
     }
 
     let status = $state<Status | null>(null);
     let diagnostics = $state<Record<string, unknown>>({});
     let error = $state("");
+    type EntryView = "events" | "entries";
+
+    let entryView = $state<EntryView>("events");
+    let events = $state<UserEvent[]>([]);
     let entries = $state<SystemEntry[]>([]);
+    let entriesLoading = $state(false);
+    let entriesError = $state("");
     let entryPage = $state(1);
     let entryTotal = $state(0);
     const entryPageSize = 20;
@@ -69,13 +71,28 @@
         return `${(value / 1024 / 1024).toFixed(2)} MiB`;
     }
 
-    async function loadEntries(page: number) {
-        const res = await fetch(`/admin/system/entries?page=${page}&pageSize=${entryPageSize}`);
-        if (!res.ok) throw new Error(await res.text());
-        const data: SystemEntryPage = await res.json();
-        entries = data.items;
-        entryPage = data.page;
-        entryTotal = data.total;
+    async function loadEntries(page: number, view = entryView) {
+        if (entriesLoading) return;
+        entriesLoading = true;
+        entriesError = "";
+        const path = view === "events" ? "/admin/events" : "/admin/system/entries";
+        try {
+            const res = await fetch(`${path}?page=${page}&pageSize=${entryPageSize}`);
+            if (!res.ok) throw new Error(await res.text());
+            const data: Page<UserEvent | SystemEntry> = await res.json();
+            if (view === "events") {
+                events = data.items as UserEvent[];
+            } else {
+                entries = data.items as SystemEntry[];
+            }
+            entryView = view;
+            entryPage = data.page;
+            entryTotal = data.total;
+        } catch (e) {
+            entriesError = e instanceof Error ? e.message : "Failed to load system database details.";
+        } finally {
+            entriesLoading = false;
+        }
     }
 
     onMount(() => load().catch((e) => error = e.message));
@@ -102,7 +119,6 @@
                                     <th class="p-3">User ID</th>
                                     <th class="p-3">Drive ID</th>
                                     <th class="p-3">Engine</th>
-                                    <th class="p-3">In use</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -111,7 +127,6 @@
                                         <td class="p-3 font-mono text-xs">{drive.userId}</td>
                                         <td class="p-3 font-mono text-xs">{drive.driveId}</td>
                                         <td class="p-3">{drive.driver}</td>
-                                        <td class="p-3">{drive.inUse ? "Yes" : "No"}</td>
                                     </tr>
                                 {/each}
                             </tbody>
@@ -123,55 +138,43 @@
                     </p>
                 {/if}
             </section>
-            <details class="mb-5 overflow-hidden rounded bg-gray-900 text-sm">
-                <summary class="cursor-pointer p-3 font-semibold text-white">Badger diagnostics</summary>
-                {#if status.badgerDrives.length}
-                    <div class="overflow-auto">
-                        <table class="w-full text-left">
-                            <thead class="text-gray-400">
-                                <tr>
-                                    <th class="p-3">User ID</th>
-                                    <th class="p-3">Drive ID</th>
-                                    <th class="p-3">LSM</th>
-                                    <th class="p-3">VLog</th>
-                                    <th class="p-3">Block cache</th>
-                                    <th class="p-3">Index cache</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {#each status.badgerDrives as drive}
-                                    <tr class="border-t border-gray-700">
-                                        <td class="p-3 font-mono text-xs">{drive.userId}</td>
-                                        <td class="p-3 font-mono text-xs">{drive.driveId}</td>
-                                        <td class="p-3">{formatBytes(drive.lsmSize)}</td>
-                                        <td class="p-3">{formatBytes(drive.vlogSize)}</td>
-                                        <td class="p-3">{formatBytes(drive.blockCacheMaxCost)}</td>
-                                        <td class="p-3">{formatBytes(drive.indexCacheMaxCost)}</td>
-                                    </tr>
-                                {/each}
-                            </tbody>
-                        </table>
-                    </div>
-                {:else}
-                    <p class="p-3 text-gray-400">No open Badger drives</p>
-                {/if}
-            </details>
             <details class="mb-5 overflow-hidden rounded bg-gray-900 text-sm"
                 ontoggle={(event) => {
-                    if (event.currentTarget.open) loadEntries(1).catch((e) => error = e.message);
+                    if (event.currentTarget.open) void loadEntries(1);
                 }}>
                 <summary class="cursor-pointer p-3 font-semibold text-white">System DB details</summary>
-                    {#each entries as entry}
-                        <div class="border-b border-gray-700 p-3 last:border-0">
+                <div class="flex gap-3 px-3 pb-3">
+                    <button aria-pressed={entryView === "events"} disabled={entriesLoading}
+                        class="text-blue-300 aria-pressed:font-semibold aria-pressed:text-white"
+                        onclick={() => loadEntries(1, "events")}>Event log</button>
+                    <button aria-pressed={entryView === "entries"} disabled={entriesLoading}
+                        class="text-blue-300 aria-pressed:font-semibold aria-pressed:text-white"
+                        onclick={() => loadEntries(1, "entries")}>Raw entries</button>
+                </div>
+                {#if entriesError}<p class="px-3 pb-3 text-red-300" role="alert">{entriesError}</p>{/if}
+                {#if entryView === "events"}
+                    {#each events as event (event.id)}
+                        <div class="flex flex-wrap gap-x-3 gap-y-1 border-t border-gray-700 px-3 py-2">
+                            <time datetime={event.createdAt} class="text-gray-400">{new Date(event.createdAt).toLocaleString()}</time>
+                            <span class="break-all">{event.username} · {event.action}</span>
+                            <span class={["ml-auto", event.status >= 400 && "text-red-300"]}>{event.status}</span>
+                        </div>
+                    {:else}
+                        {#if !entriesLoading && !entriesError}<p class="px-3 pb-3 text-gray-400">No events</p>{/if}
+                    {/each}
+                {:else}
+                    {#each entries as entry (entry.key)}
+                        <div class="border-t border-gray-700 p-3">
                             <div class="mb-1 flex gap-3"><span class="text-blue-300">{entry.kind}</span><code class="break-all">{entry.key}</code></div>
                             <pre class="overflow-auto text-xs text-gray-400">{JSON.stringify(entry.value, null, 2)}</pre>
                         </div>
                     {/each}
-                    <div class="flex items-center justify-end gap-3 p-3">
-                        <span class="text-gray-400">{entryTotal} keys · page {entryPage}</span>
-                        <button class="text-blue-300 disabled:text-gray-600" disabled={entryPage <= 1} onclick={() => loadEntries(entryPage - 1).catch((e) => error = e.message)}>Previous</button>
-                        <button class="text-blue-300 disabled:text-gray-600" disabled={entryPage * entryPageSize >= entryTotal} onclick={() => loadEntries(entryPage + 1).catch((e) => error = e.message)}>Next</button>
-                    </div>
+                {/if}
+                <div class="flex items-center justify-end gap-3 p-3">
+                    <span class="text-gray-400">{entryTotal} {entryView === "events" ? "events" : "keys"} · page {entryPage}</span>
+                    <button class="text-blue-300 disabled:text-gray-600" disabled={entriesLoading || entryPage <= 1} onclick={() => loadEntries(entryPage - 1)}>Previous</button>
+                    <button class="text-blue-300 disabled:text-gray-600" disabled={entriesLoading || entryPage * entryPageSize >= entryTotal} onclick={() => loadEntries(entryPage + 1)}>Next</button>
+                </div>
             </details>
             <div class="flex gap-3 mb-3 text-sm">
                 <a class="text-blue-300" href="/debug/pprof/" target="_blank">pprof</a>
