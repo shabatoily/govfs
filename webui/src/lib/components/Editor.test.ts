@@ -91,11 +91,11 @@ describe('Editor Component', () => {
         options.onChange('new content'); // This sets isDirty = true
 
         await waitFor(() => {
-            expect(screen.getByText('저장 (Cmd+S)')).not.toBeDisabled();
+            expect(screen.getByText('Save (Cmd+S)')).not.toBeDisabled();
         });
 
         // Click save
-        await fireEvent.click(screen.getByText('저장 (Cmd+S)'));
+        await fireEvent.click(screen.getByText('Save (Cmd+S)'));
 
         expect(vfs.write).toHaveBeenCalledWith('1', 'current content');
     });
