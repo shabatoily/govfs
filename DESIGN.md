@@ -143,7 +143,7 @@ SSE broker는 서버 단위 객체 하나를 사용하지만 client와 message�
 
 CLI는 `govfs login`에서 서버 URL, 사용자 이름, 비밀번호를 입력받아 즉시
 `/auth/login`을 호출한다. 성공하면 서버 URL, 사용자 이름, access token, 만료
-시각만 mode `0600`의 `~/.govfs/config`에 저장한다. 비밀번호는 저장하지 않는다
+시각만 mode `0600`의 `~/.govfs/cli/session.toml`에 저장한다. 비밀번호는 저장하지 않는다
 (`internal/cli/root.go`). Token이 없거나 만료되면 다른 명령은 `govfs login`을
 안내한다.
 

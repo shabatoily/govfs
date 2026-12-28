@@ -69,7 +69,7 @@ func command(t *testing.T, dir string, args ...string) []byte {
 func (e *environment) start(t *testing.T, driver string) {
 	t.Helper()
 	must(t, os.Mkdir(e.dir, 0o700))
-	must(t, os.MkdirAll(filepath.Join(e.dir, "client", ".govfs"), 0o700))
+	must(t, os.MkdirAll(filepath.Join(e.dir, "client", ".govfs", "cli"), 0o700))
 	must(t, os.Mkdir(filepath.Join(e.dir, "logs"), 0o700))
 	e.password = randomSecret(t)
 	e.secret = randomSecret(t)
@@ -127,7 +127,7 @@ path = %q
 	e.token = login.Token
 	sessionConfig, err := toml.Marshal(cli.UserConfig{ServerURL: e.base, Username: login.Username, TokenInfo: cli.TokenInfo{TokenRes: login}})
 	must(t, err)
-	write(t, filepath.Join(e.dir, "client", ".govfs", "config"), sessionConfig)
+	write(t, filepath.Join(e.dir, "client", ".govfs", "cli", "session.toml"), sessionConfig)
 	e.connect(t)
 }
 

@@ -14,7 +14,6 @@ import (
 	"uuid"
 
 	"github.com/pelletier/go-toml/v2"
-	vfs "github.com/shabatoily/govfs"
 	"github.com/shabatoily/govfs/internal/client"
 	"github.com/shabatoily/govfs/internal/config"
 	"github.com/shabatoily/govfs/internal/types"
@@ -23,7 +22,8 @@ import (
 
 const (
 	// defaultServerURL은 서버 접속 시 사용되는 기본 주소입니다.
-	defaultServerURL = "http://localhost:3000"
+	defaultServerURL      = "http://localhost:3000"
+	privateSessionDirMode = 0o700
 )
 
 // UserConfig는 CLI 클라이언트가 서버에 접속하기 위해 필요한 사용자 설정을 정의합니다.
@@ -46,44 +46,71 @@ func (t TokenInfo) IsExpired() bool {
 	return t.ExpiresAt.Before(time.Now())
 }
 
-// GetUserConfig는 로컬 파일 시스템에서 사용자 설정 파일을 읽어 반환합니다.
+// GetUserConfig는 새 세션 파일을 읽고, 없으면 유효한 이전 세션을 가져옵니다.
 func GetUserConfig(cmd *cobra.Command) (UserConfig, error) {
-	var userConfig UserConfig
-	configPath, err := userConfigDir(cmd)
+	base, err := userConfigDir(cmd)
 	if err != nil {
-		return userConfig, err
+		return UserConfig{}, err
 	}
-
-	file, err := os.Open(filepath.Join(configPath, "config"))
-	if err != nil {
-		return userConfig, err
+	path := sessionPath(base)
+	u, err := readUserConfig(path)
+	if !errors.Is(err, os.ErrNotExist) {
+		return u, err
 	}
-	defer file.Close()
-
-	err = toml.NewDecoder(file).Decode(&userConfig)
-
-	return userConfig, err
+	u, err = readUserConfig(filepath.Join(base, "config"))
+	if err != nil || u.ServerURL == "" || u.TokenInfo.Token == "" || u.TokenInfo.IsExpired() {
+		return u, err
+	}
+	if err := writeUserConfig(path, &u, true); errors.Is(err, os.ErrExist) {
+		// 먼저 완료한 로그인이나 이전 작업의 세션을 사용합니다.
+		return readUserConfig(path)
+	} else if err != nil {
+		return UserConfig{}, fmt.Errorf("migrate CLI session: %w", err)
+	}
+	return u, nil
 }
 
-// setUserConfig는 사용자 설정을 로컬 파일 시스템에 저장합니다.
-func setUserConfig(cmd *cobra.Command, u *UserConfig) error {
-	configPath, err := userConfigDir(cmd)
+func sessionPath(base string) string {
+	return filepath.Join(base, "cli", "session.toml")
+}
+
+func readUserConfig(path string) (UserConfig, error) {
+	var u UserConfig
+	file, err := os.Open(path)
 	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(configPath, vfs.DefaultDirMode); err != nil {
-		return err
-	}
-	file, err := os.OpenFile(filepath.Join(configPath, "config"), os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
-	if err != nil {
-		return err
+		return u, err
 	}
 	defer file.Close()
-	if err := file.Chmod(0o600); err != nil {
+	err = toml.NewDecoder(file).Decode(&u)
+	return u, err
+}
+
+// setUserConfig는 새 CLI 세션을 원자적으로 저장합니다.
+func setUserConfig(cmd *cobra.Command, u *UserConfig) error {
+	base, err := userConfigDir(cmd)
+	if err != nil {
 		return err
 	}
+	return writeUserConfig(sessionPath(base), u, false)
+}
 
-	return toml.NewEncoder(file).Encode(u)
+func writeUserConfig(path string, u *UserConfig, migrate bool) error {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, privateSessionDirMode); err != nil {
+		return err
+	}
+	file, err := os.CreateTemp(dir, ".session-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(file.Name())
+	if err := errors.Join(toml.NewEncoder(file).Encode(u), file.Close()); err != nil {
+		return err
+	}
+	if migrate {
+		return os.Link(file.Name(), path)
+	}
+	return os.Rename(file.Name(), path)
 }
 
 func newLoginCommand() *cobra.Command {
@@ -134,7 +161,8 @@ func NewRootCommand(appInfo config.AppInfo) *cobra.Command {
 	}
 
 	root.PersistentFlags().String("drive", "", "drive UUID for file commands and the MCP session")
-	root.PersistentFlags().StringP("config", "c", "", "base directory for session storage (default: home directory; uses .govfs/config)")
+	root.PersistentFlags().StringP("config", "c", "",
+		"base directory for .govfs/cli/session.toml (default: home directory)")
 
 	root.AddCommand(newInfoCommand(appInfo))
 
@@ -227,15 +255,15 @@ func userConfigDir(cmd *cobra.Command) (string, error) {
 func NewAuthenticatedClient(cmd *cobra.Command) (*client.Client, error) {
 	u, err := GetUserConfig(cmd)
 	if err != nil {
-		return nil, fmt.Errorf("not logged in: run govfs login: %w", err)
+		return nil, fmt.Errorf("not logged in: run govfs-cli login: %w", err)
 	}
 	if u.TokenInfo.IsExpired() {
-		return nil, errors.New("session expired: run govfs login")
+		return nil, errors.New("session expired: run govfs-cli login")
 	}
 	c := client.New(u.ServerURL)
 	c.SetToken(u.TokenInfo.Token)
 	if _, err := c.Auth().Me(cmd.Context()); err != nil {
-		return nil, fmt.Errorf("session invalid: run govfs login: %w", err)
+		return nil, fmt.Errorf("session invalid: run govfs-cli login: %w", err)
 	}
 	if raw, _ := cmd.Flags().GetString("drive"); raw != "" || cmd.Flags().Changed("drive") {
 		id, err := uuid.Parse(raw)

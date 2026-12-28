@@ -283,8 +283,9 @@ go run ./cmd/govfs-cli login
 ```
 
 로그인 성공 시 서버 URL, 사용자 이름, access token과 만료 시각이 mode `0600`의
-`~/.govfs/config`에 저장됩니다. 비밀번호는 저장되지 않습니다. Token이 없거나
-만료되면 다시 `govfs login`을 실행해야 합니다.
+`~/.govfs/cli/session.toml`에 저장됩니다. 비밀번호는 저장되지 않습니다. Token이 없거나
+만료되면 다시 `govfs-cli login`을 실행해야 합니다. 새 세션 파일이 없으면 기존
+`~/.govfs/config`의 만료되지 않은 세션을 자동으로 이전하며, 이전 파일은 보존합니다.
 
 주요 명령은 다음과 같습니다.
 
@@ -322,7 +323,7 @@ govfs-cli admin users clear-events <user-id>
 `clear-events`는 해당 사용자의 감사 이벤트를 모두 삭제합니다.
 
 CLI의 `--config`, `-c`는 세션 저장 기준 디렉터리를 지정합니다. 예를 들어
-`--config /tmp/govfs-test`는 `/tmp/govfs-test/.govfs/config`을 사용합니다.
+`--config /tmp/govfs-test`는 `/tmp/govfs-test/.govfs/cli/session.toml`을 사용합니다.
 
 MCP의 `admin_status`, `admin_users`, `admin_user_status`, `admin_events`,
 `admin_system_entries` 도구로 같은 관리자 조회 기능을 사용할 수 있습니다.

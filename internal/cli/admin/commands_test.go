@@ -163,7 +163,7 @@ func setUserConfig(cmd *cobra.Command, session *cli.UserConfig) error {
 	if err != nil {
 		return err
 	}
-	dir := filepath.Join(base, ".govfs")
+	dir := filepath.Join(base, ".govfs", "cli")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
@@ -171,5 +171,5 @@ func setUserConfig(cmd *cobra.Command, session *cli.UserConfig) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(dir, "config"), data, 0o600)
+	return os.WriteFile(filepath.Join(dir, "session.toml"), data, 0o600)
 }

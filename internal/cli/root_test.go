@@ -11,10 +11,14 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/pelletier/go-toml/v2"
 	"github.com/spf13/cobra"
+	"github.com/stretchr/testify/require"
 
 	"github.com/shabatoily/govfs/internal/config"
+	"github.com/shabatoily/govfs/internal/types"
 )
 
 func TestSetUserConfigUsesPrivatePermissions(t *testing.T) {
@@ -23,11 +27,11 @@ func TestSetUserConfigUsesPrivatePermissions(t *testing.T) {
 	if err := root.PersistentFlags().Set("config", base); err != nil {
 		t.Fatal(err)
 	}
-	dir := filepath.Join(base, ".govfs")
-	if err := os.Mkdir(dir, 0o700); err != nil {
+	dir := filepath.Join(base, ".govfs", "cli")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(dir, "config")
+	path := filepath.Join(dir, "session.toml")
 	if err := os.WriteFile(path, nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -40,6 +44,60 @@ func TestSetUserConfigUsesPrivatePermissions(t *testing.T) {
 	}
 	if info.Mode().Perm() != 0o600 {
 		t.Fatalf("설정 파일 권한 = %o", info.Mode().Perm())
+	}
+}
+
+func TestLegacySessionMigration(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		exp  time.Duration
+	}{
+		{name: "valid", exp: time.Hour},
+		{name: "expired", exp: -time.Hour},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := NewRootCommand(config.AppInfo{Name: "govfs-cli"})
+			base := filepath.Join(t.TempDir(), "custom")
+			require.NoError(t, root.PersistentFlags().Set("config", base))
+			dir := filepath.Join(base, ".govfs")
+			require.NoError(t, os.MkdirAll(dir, 0o700))
+			legacyPath := filepath.Join(dir, "config")
+			serverPath := filepath.Join(dir, "config.toml")
+			legacy := UserConfig{Username: "legacy", ServerURL: "http://localhost:3000", TokenInfo: TokenInfo{
+				TokenRes: types.TokenRes{Token: "legacy-token", ExpiresAt: time.Now().Add(tc.exp).UTC()},
+			}}
+			data, err := toml.Marshal(legacy)
+			require.NoError(t, err)
+			require.NoError(t, os.WriteFile(legacyPath, data, 0o600))
+			serverConfig := []byte("[server]\nport = 3000\n")
+			require.NoError(t, os.WriteFile(serverPath, serverConfig, 0o600))
+
+			got, err := GetUserConfig(root)
+			require.NoError(t, err)
+			require.Equal(t, legacy.TokenInfo.Token, got.TokenInfo.Token)
+			newPath := filepath.Join(dir, "cli", "session.toml")
+			if tc.exp > 0 {
+				info, err := os.Stat(newPath)
+				require.NoError(t, err)
+				require.Equal(t, os.FileMode(0o600), info.Mode().Perm())
+				migrated, err := readUserConfig(newPath)
+				require.NoError(t, err)
+				require.Equal(t, got, migrated)
+			} else {
+				require.NoFileExists(t, newPath)
+			}
+			newer := UserConfig{Username: "new"}
+			require.NoError(t, setUserConfig(root, &newer))
+			got, err = GetUserConfig(root)
+			require.NoError(t, err)
+			require.Equal(t, newer, got)
+			original, err := os.ReadFile(legacyPath)
+			require.NoError(t, err)
+			require.Equal(t, data, original)
+			original, err = os.ReadFile(serverPath)
+			require.NoError(t, err)
+			require.Equal(t, serverConfig, original)
+		})
 	}
 }
 
