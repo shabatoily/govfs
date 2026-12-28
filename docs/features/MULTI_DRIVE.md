@@ -188,7 +188,7 @@ curl -H "Authorization: Bearer $TOKEN" -H "X-Drive-ID: $DRIVE_ID" "$SERVER/vfs/?
 ## 6. 기존 계정을 유지하는 일회성 이전
 
 사용자별 단일 드라이브 버전(`7e2a3e8`)에서 이전할 때는 **기존 시스템 DB의 복사본**에
-[등록 스크립트](../../tools/register-drives/README.md)를 한 번 실행한다. 계정 재생성이나 `govfs init`은 필요 없다.
+[마이그레이션 가이드](../maintenance/DRIVE_MIGRATION.md)의 등록 스크립트를 한 번 실행한다. 계정 재생성이나 `govfs init`은 필요 없다.
 사용자 시스템 도입 전의 단일 DB와 엔진 변환은 지원하지 않는다.
 
 1. 원본과 대상 서버를 중지한다. 설정, 시스템 DB, 키와 드라이브를 별도 백업한다.
@@ -196,7 +196,7 @@ curl -H "Authorization: Bearer $TOKEN" -H "X-Drive-ID: $DRIVE_ID" "$SERVER/vfs/?
    `<기존 드라이브 루트의 상위 경로>/system/users`다. 새 설정에 같은 엔진을 허용하고 별도 루트를 지정한다.
 2. 원본 시스템 DB 디렉터리 전체를 새 `system.path`로 복사한다. 숨김 파일과 권한을 보존한다.
    새 경로는 존재하지 않아야 한다. 심볼릭 링크, 하드 링크, 기존 DB와의 병합은 금지한다.
-3. 아래는 수동 복사 방식이다. 자동 복사는 [`-copy` 실행 예시](../../tools/register-drives/README.md)를 따라 4단계의 직접 복사를 생략한다.
+3. 아래는 수동 복사 방식이다. 자동 복사는 [`-copy` 실행 예시](../maintenance/DRIVE_MIGRATION.md#방법-a-자동-복사-및-검증)를 따라 4단계의 직접 복사를 생략한다.
    프로젝트 루트에서 아래 예시를 실제 경로와 원본 엔진에 맞춰 실행한다. 출력 파일은 저장소 밖에 보관한다.
 
 ```sh
