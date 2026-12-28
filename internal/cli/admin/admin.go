@@ -52,9 +52,9 @@ func (h *Handler) Status() error {
 	}
 	w = table.NewWriter()
 	w.SetTitle("Open Drives")
-	w.AppendHeader(table.Row{columnUserID, "Drive ID", "Engine", "In Use"})
+	w.AppendHeader(table.Row{columnUserID, "Drive ID", "Engine"})
 	for _, drive := range result.OpenDriveDetails {
-		w.AppendRow(table.Row{drive.UserID, drive.DriveID, drive.Driver, drive.InUse})
+		w.AppendRow(table.Row{drive.UserID, drive.DriveID, drive.Driver})
 	}
 	h.cmd.Println(w.Render())
 	return nil
