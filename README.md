@@ -336,6 +336,8 @@ govfs-cli admin events --user-id <user-id> --page 1 --page-size 20
 govfs-cli admin users clear-events <user-id>
 ```
 
+`admin users status`는 사용자별 열린 드라이브 수와 전체 수를 `1/3` 형식으로 표시하며,
+드라이브별 UUID, 이름, 엔진, 열림 여부, 항목 수, 용량을 출력합니다.
 `clear-events`는 해당 사용자의 감사 이벤트를 모두 삭제합니다.
 
 CLI의 `--config`, `-c`는 세션 저장 기준 디렉터리를 지정합니다. 예를 들어

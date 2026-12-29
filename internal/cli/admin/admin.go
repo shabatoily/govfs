@@ -2,6 +2,7 @@ package admin
 
 import (
 	"encoding/json"
+	"fmt"
 	"uuid"
 
 	"github.com/jedib0t/go-pretty/v6/table"
@@ -77,9 +78,28 @@ func (h *Handler) UserStatus(id uuid.UUID) error {
 		return err
 	}
 	w := table.NewWriter()
-	w.AppendHeader(table.Row{columnUserID, columnUsername, "Open", "Online", "SSE Count", "Items", "Size (bytes)"})
-	w.AppendRow(table.Row{result.UserID, result.Username, result.Open, result.Online, result.SSECount, result.Items, result.Size})
+	openDrives := 0
+	drives := table.NewWriter()
+	drives.SetTitle("Drives")
+	drives.AppendHeader(table.Row{"Drive ID", "Name", "Engine", "Open", "Items", "Size (bytes)"})
+	for _, drive := range result.Drives {
+		if drive.Open {
+			openDrives++
+		}
+		drives.AppendRow(table.Row{drive.DriveID, drive.Name, drive.Driver, drive.Open, drive.Items, drive.Size})
+	}
+
+	w.AppendHeader(table.Row{columnUserID, columnUsername, "Open Drives", "Online", "SSE Count", "Items", "Size (bytes)"})
+	w.AppendRow(table.Row{
+		result.UserID, result.Username, fmt.Sprintf("%d/%d", openDrives, len(result.Drives)),
+		result.Online, result.SSECount, result.Items, result.Size,
+	})
 	h.cmd.Println(w.Render())
+	if len(result.Drives) == 0 {
+		h.cmd.Println("No drives.")
+		return nil
+	}
+	h.cmd.Println(drives.Render())
 	return nil
 }
 
