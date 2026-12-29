@@ -137,24 +137,7 @@ func NewRootCommand(appInfo config.AppInfo) *cobra.Command {
 	root.AddCommand(newInfoCommand(appInfo))
 
 	root.AddCommand(newLoginCommand())
-	root.AddCommand(&cobra.Command{
-		Use: "drives", Short: "List available drives and their UUIDs", Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			c, err := NewAuthenticatedClient(cmd)
-			if err != nil {
-				return err
-			}
-			list, err := c.Drives(cmd.Context())
-			if err != nil {
-				return err
-			}
-			cmd.Printf("Default drive: %s\n", list.DefaultDriveID)
-			for _, drive := range list.Drives {
-				cmd.Printf("%s  %s  %s  %s\n", drive.ID, drive.Driver, drive.Status, drive.Name)
-			}
-			return nil
-		},
-	})
+	root.AddCommand(newDrivesCommand())
 	root.AddCommand(newUpdateCommand(appInfo.Version))
 
 	return root

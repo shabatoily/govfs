@@ -27,6 +27,7 @@ export interface Drive {
 export class AppState {
     drives = $state<Drive[]>([]);
     driveId = $state("");
+    defaultDriveId = $state("");
     driveError = $state("");
     selectedEntryId = $state<string | null>(null);
     currentPath = $state('/');
@@ -71,6 +72,7 @@ export class AppState {
             const response = await fetch("/drives");
             if (!response.ok) throw new Error("Failed to load drives.");
             const { drives, defaultDriveId } = await response.json();
+            this.defaultDriveId = defaultDriveId;
             this.drives = drives.filter((drive: Drive) => drive.status === "ready");
             const requested = new URLSearchParams(location.search).get("drive") ?? defaultDriveId;
             if (!this.drives.some(drive => drive.id === requested)) {
@@ -93,6 +95,7 @@ export class AppState {
         this.isLoggedIn = false;
         this.currentUser = null;
         this.driveId = "";
+        this.defaultDriveId = "";
         this.clientId = null;
         this.selectedEntryId = null;
 		this.adminPage = null;
