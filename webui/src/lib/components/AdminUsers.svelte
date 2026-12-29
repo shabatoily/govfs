@@ -26,10 +26,9 @@
 
 	interface DriveStatus {
 		userId: string;
-		open: boolean;
 		online: boolean;
 		sseCount: number;
-        drives?: { driveId: string; name: string; driver: string; items: number; size: number }[];
+        drives?: { driveId: string; name: string; driver: string; open: boolean; items: number; size: number }[];
 		items: number;
 		size: number;
 	}
@@ -37,6 +36,8 @@
     let users = $state<User[]>([]);
 	let events = $state<UserEvent[]>([]);
 	let drive = $state<DriveStatus | null>(null);
+	const drives = $derived(drive?.drives ?? []);
+	const openDriveCount = $derived(drives.filter((entry) => entry.open).length);
 	let selected = $state<User | null>(null);
 	let activityVisible = $state(false);
 	let eventPage = $state(1);
@@ -65,7 +66,9 @@
 		activityVisible = true;
 		const statusRes = await fetch(`/admin/users/${user.id}/status`);
 		if (!statusRes.ok) throw new Error(await statusRes.text());
-		drive = await statusRes.json();
+		const status: DriveStatus = await statusRes.json();
+		if (selected?.id !== user.id) return;
+		drive = status;
 		await loadEvents(1);
 	}
 
@@ -174,12 +177,22 @@
 		<div class="mb-3 grid grid-cols-4 gap-2 text-sm">
 			<div class="rounded bg-gray-900 p-3">Items<br /><strong>{drive?.items ?? 0}</strong></div>
 			<div class="rounded bg-gray-900 p-3">Data size<br /><strong>{formatBytes(drive?.size ?? 0)}</strong></div>
-			<div class="rounded bg-gray-900 p-3">Open drives<br /><strong class={drive?.open ? "text-green-300" : "text-gray-400"}>{drive?.open ? "Open" : "Closed"}</strong></div>
+			<div class="rounded bg-gray-900 p-3">Open drives<br />
+				<strong class="tabular-nums">{drive ? `${openDriveCount}/${drives.length}` : "—"}</strong>
+			</div>
 			<div class="rounded bg-gray-900 p-3">SSE<br /><strong class={drive?.online ? "text-green-300" : "text-gray-400"}>{drive?.online ? `Online (${drive.sseCount})` : "Offline"}</strong></div>
 		</div>
-        {#each drive?.drives ?? [] as entry (entry.driveId)}
-            <p>{entry.name} ({entry.driver}) · {entry.items} items · {formatBytes(entry.size)}</p>
-        {/each}
+		{#if drive}
+			<details class="mb-3 rounded bg-gray-900 text-sm">
+				<summary class="cursor-pointer p-3 font-semibold text-white">Drive list</summary>
+				<ul class="divide-y divide-gray-700">
+					{#each drives as entry (entry.driveId)}
+						<li class="break-words px-3 py-2">{entry.name} ({entry.driver}) · {entry.items} items · {formatBytes(entry.size)}</li>
+					{/each}
+				</ul>
+				{#if drives.length === 0}<p class="px-3 pb-3 text-gray-400">No drives</p>{/if}
+			</details>
+		{/if}
 		{/if}
 		{#if activityVisible}
 		<div class="mt-6 mb-2 flex items-center justify-between">

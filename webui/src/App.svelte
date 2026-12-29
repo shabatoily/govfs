@@ -8,6 +8,7 @@
     import StorageUsage from "./lib/components/StorageUsage.svelte";
     import Toast from "./lib/components/Toast.svelte";
     import ConnectionStatus from "./lib/components/ConnectionStatus.svelte";
+    import DriveControls from "./lib/components/DriveControls.svelte";
     import Login from "./lib/components/Login.svelte";
     import AdminUsers from "./lib/components/AdminUsers.svelte";
     import AdminStatus from "./lib/components/AdminStatus.svelte";
@@ -22,9 +23,10 @@
         !!appState.currentFile && isPreviewType(inferType(appState.currentFile.name)),
     );
 
-    function selectDrive(event: Event) {
+    function selectDrive(id?: string) {
         const url = new URL(location.href);
-        url.searchParams.set("drive", (event.currentTarget as HTMLSelectElement).value);
+        if (id) url.searchParams.set("drive", id);
+        else url.searchParams.delete("drive");
         location.assign(url);
     }
 
@@ -137,14 +139,7 @@
     <Sidebar />
 
     <div class="flex-1 flex flex-col min-w-0">
-        <label class="p-2">
-            Drive
-            <select value={appState.driveId} onchange={selectDrive}>
-                {#each appState.drives as drive (drive.id)}
-                    <option value={drive.id}>{drive.name} ({drive.driver})</option>
-                {/each}
-            </select>
-        </label>
+        <DriveControls onSelect={selectDrive} />
         {#if appState.adminPage === "users"}
             <AdminUsers />
         {:else if appState.adminPage === "server"}
