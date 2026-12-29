@@ -80,7 +80,13 @@ func TestAdminCommands(t *testing.T) {
 					case tt.path == "/admin/system/entries":
 						response = types.SystemEntryPageRes{Items: []types.SystemEntryRes{{Key: "user:alice", Kind: "user", Value: map[string]any{"username": "alice"}}}, Page: 1, PageSize: 20, Total: 1}
 					case strings.HasSuffix(tt.path, "/status"):
-						response = types.UserDriveStatusRes{Username: "alice", Online: true, Size: 4096}
+						response = types.UserDriveStatusRes{
+							Username: "alice", Online: true, Items: 3, Size: 4096,
+							Drives: []types.DriveUsageRes{
+								{Name: "Primary", Driver: "bbolt", Open: true, StorageStatRes: types.StorageStatRes{Items: 2, Size: 3072}},
+								{Name: "Archive", Driver: "badger", StorageStatRes: types.StorageStatRes{Items: 1, Size: 1024}},
+							},
+						}
 					case tt.path == "/admin/users" && tt.method == "GET":
 						response = []types.UserRes{user}
 					default:
@@ -124,6 +130,13 @@ func TestAdminCommands(t *testing.T) {
 					expected = "Page: 2 | Page size: 5 | Total: 7"
 				case "/admin/system/entries":
 					expected = `{"username":"alice"}`
+				}
+				if tt.path == "/admin/users/"+id+"/status" {
+					for _, value := range []string{"1/2", "Primary", "Archive", "bbolt", "badger", "3072", "1024"} {
+						if !strings.Contains(output.String(), value) {
+							t.Errorf("drive status output missing %q: %s", value, output.String())
+						}
+					}
 				}
 				if !strings.Contains(output.String(), expected) {
 					t.Fatalf("output missing %q: %s", expected, output.String())
