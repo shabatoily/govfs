@@ -14,6 +14,12 @@ import (
 
 const defaultConfigName = "config"
 
+const (
+	envServerAuthAdminUsername = "SERVER_AUTH_ADMIN_USERNAME"
+	envServerAuthAdminPassword = "SERVER_AUTH_ADMIN_PASSWORD" //nolint:gosec // 환경 변수 이름입니다.
+	envServerAuthJwtSecret     = "SERVER_AUTH_JWT_SECRET"     //nolint:gosec // 환경 변수 이름입니다.
+)
+
 // LoadWithViper는 지정된 파일 경로에서 Viper 라이브러리를 사용하여 설정을 로드하고
 // 설정 파일의 키에 대응하는 환경 변수와 기본값을 적용합니다.
 func LoadWithViper(in string, appInfo AppInfo) (*Config, error) {
@@ -86,12 +92,14 @@ func resolveConfig(cfg *Config) error {
 	if cfg.Server.Fiber.AppName == "" {
 		cfg.Server.Fiber.AppName = cfg.App.Name + " " + cfg.App.Version
 	}
+
 	// 예시 설정의 미치환 환경 변수 이름을 실제 인증 정보로 쓰지 않는다.
-	for name, value := range map[string]*string{
-		"SERVER_AUTH_ADMIN_USERNAME": &cfg.Server.Auth.Admin.Username,
-		"SERVER_AUTH_ADMIN_PASSWORD": &cfg.Server.Auth.Admin.Password,
-		"SERVER_AUTH_JWT_SECRET":     &cfg.Server.Auth.JWT.Secret,
-	} {
+	envAuthVarMap := map[string]*string{
+		envServerAuthAdminUsername: &cfg.Server.Auth.Admin.Username,
+		envServerAuthAdminPassword: &cfg.Server.Auth.Admin.Password,
+		envServerAuthJwtSecret:     &cfg.Server.Auth.JWT.Secret,
+	}
+	for name, value := range envAuthVarMap {
 		if *value == "${"+name+"}" {
 			*value = ""
 		}

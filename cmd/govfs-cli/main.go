@@ -7,7 +7,6 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/joho/godotenv"
 	"github.com/shabatoily/govfs/cmd"
 	"github.com/shabatoily/govfs/internal/cli"
 	adminCLI "github.com/shabatoily/govfs/internal/cli/admin"
@@ -21,8 +20,6 @@ func main() {
 }
 
 func run() error {
-	_ = godotenv.Load()
-
 	appInfo := cmd.GetAppInfo()
 
 	root := cli.NewRootCommand(appInfo)
