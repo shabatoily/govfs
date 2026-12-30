@@ -14,8 +14,7 @@ import (
 func ErrorHandler(c fiber.Ctx, err error) error {
 	// 1. 기본 에러 핸들러 먼저 실행 (상태 코드 및 응답 설정)
 	var chainingErr error
-	var fiberErr *fiber.Error
-	if errors.As(err, &fiberErr) {
+	if fiberErr, isFiberErr := errors.AsType[*fiber.Error](err); isFiberErr {
 		chainingErr = fiber.DefaultErrorHandler(c, fiberErr)
 	} else {
 		chainingErr = fiber.DefaultErrorHandler(c, handleVfsError(err))
