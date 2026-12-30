@@ -322,14 +322,13 @@ func (e *environment) testRecovery(t *testing.T, root, driver string) {
 			t.Fatalf("restored content=%q, want %q", content, want)
 		}
 	})
-	for _, route := range []string{"/badger/keys", "/badger/stats"} {
-		t.Run("DRIVER-01"+route, func(t *testing.T) {
-			status, _, _ := e.request(t, "GET", route, nil, nil)
-			if driver == "badger" && status != 200 || driver != "badger" && status < 400 {
-				t.Fatalf("status=%d", status)
-			}
-		})
-	}
+	t.Run("DRIVER-01/rotate", func(t *testing.T) {
+		want := 501
+		if driver == "badger" {
+			want = 400
+		}
+		e.requestJSON(t, "POST", "/badger/rotate", map[string]string{}, want, nil)
+	})
 	t.Run("RECOVERY-01/restart", func(t *testing.T) {
 		meta := e.upload(t, root+"/persist.txt", []byte("persistent"))
 		e.stop(t)

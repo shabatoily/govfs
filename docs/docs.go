@@ -8,17 +8,6 @@ const docTemplate = `{
     "schemes": {{ marshal .Schemes }},
     "components": {
         "schemas": {
-            "badger.Stats": {
-                "properties": {
-                    "count": {
-                        "type": "integer"
-                    },
-                    "size": {
-                        "type": "integer"
-                    }
-                },
-                "type": "object"
-            },
             "drivers.DriverType": {
                 "enum": [
                     "badger",
@@ -123,23 +112,6 @@ const docTemplate = `{
                     "Hour"
                 ]
             },
-            "types.BadgerKeyRes": {
-                "properties": {
-                    "keys": {
-                        "description": "매칭된 키 목록",
-                        "items": {
-                            "type": "string"
-                        },
-                        "type": "array",
-                        "uniqueItems": false
-                    },
-                    "prefix": {
-                        "description": "조회 시 사용한 접두사",
-                        "type": "string"
-                    }
-                },
-                "type": "object"
-            },
             "types.BadgerResourceRes": {
                 "properties": {
                     "blockCacheMaxCost": {
@@ -158,26 +130,6 @@ const docTemplate = `{
                         "type": "string"
                     },
                     "vlogSize": {
-                        "type": "integer"
-                    }
-                },
-                "type": "object"
-            },
-            "types.BadgerStatRes": {
-                "properties": {
-                    "prefixBy": {
-                        "additionalProperties": {
-                            "$ref": "#/components/schemas/badger.Stats"
-                        },
-                        "description": "접두사별 통계",
-                        "type": "object"
-                    },
-                    "totalCount": {
-                        "description": "개수",
-                        "type": "integer"
-                    },
-                    "totalSize": {
-                        "description": "크기",
                         "type": "integer"
                     }
                 },
@@ -1886,60 +1838,6 @@ const docTemplate = `{
                 ]
             }
         },
-        "/badger/keys": {
-            "get": {
-                "description": "데이터베이스 내의 모든 키를 조회합니다.",
-                "parameters": [
-                    {
-                        "description": "prefix",
-                        "in": "query",
-                        "name": "prefix",
-                        "schema": {
-                            "type": "string"
-                        }
-                    },
-                    {
-                        "description": "드라이브 UUID (생략 시 기본 드라이브)",
-                        "in": "header",
-                        "name": "X-Drive-ID",
-                        "schema": {
-                            "type": "string"
-                        }
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/types.BadgerKeyRes"
-                                }
-                            }
-                        },
-                        "description": "OK"
-                    },
-                    "500": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "string"
-                                }
-                            }
-                        },
-                        "description": "Internal Server Error"
-                    }
-                },
-                "security": [
-                    {
-                        "BearerAuth": []
-                    }
-                ],
-                "summary": "키 목록 조회",
-                "tags": [
-                    "badger"
-                ]
-            }
-        },
         "/badger/rotate": {
             "post": {
                 "description": "데이터베이스의 암호화 키를 교체(Rotate)합니다.",
@@ -2004,52 +1902,6 @@ const docTemplate = `{
                     }
                 ],
                 "summary": "암호화 키 교체",
-                "tags": [
-                    "badger"
-                ]
-            }
-        },
-        "/badger/stats": {
-            "get": {
-                "description": "DB 내의 메타, 블롭, 인덱스 별 통계를 조회합니다.",
-                "parameters": [
-                    {
-                        "description": "드라이브 UUID (생략 시 기본 드라이브)",
-                        "in": "header",
-                        "name": "X-Drive-ID",
-                        "schema": {
-                            "type": "string"
-                        }
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/types.BadgerStatRes"
-                                }
-                            }
-                        },
-                        "description": "OK"
-                    },
-                    "500": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "string"
-                                }
-                            }
-                        },
-                        "description": "Internal Server Error"
-                    }
-                },
-                "security": [
-                    {
-                        "BearerAuth": []
-                    }
-                ],
-                "summary": "DB 통계 조회",
                 "tags": [
                     "badger"
                 ]

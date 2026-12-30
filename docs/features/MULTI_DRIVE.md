@@ -34,7 +34,7 @@ Bolt로 전환하면 시스템 DB의 캐시 부담을 줄일 여지가 있지만
 [서버 초기화](../../internal/server/init.go)는 `system.path`를 사용한다. `server.Initialize`는 신규 설치에만 사용하고
 `server.New`는 [기존 시스템 DB](../../internal/server/services/catalog.go)를 검증한 뒤 연다.
 파일용 BadgerDB를 허용 목록에서 제외해도 계정 인증과 감사 조회는 계속 동작해야 한다.
-시스템 DB의 키와 백업은 개인 드라이브의 키·백업과 분리하고 사용자용 `/badger/*`에 연결하지 않는다.
+시스템 DB의 키와 백업은 개인 드라이브의 키·백업과 분리하고 사용자용 `/badger/rotate`에 연결하지 않는다.
 
 ## 2. 설정과 저장 구조
 
@@ -103,7 +103,7 @@ path = "/srv/govfs/volumes/localstorage"
 | `GET /drives`, `POST /drives` | 내 드라이브 목록 조회, 이름·엔진으로 생성 |
 | `GET /drives/:id`, `PATCH /drives/:id`, `DELETE /drives/:id` | 조회, 이름 수정, 삭제 |
 | `PUT /drives/:id/default`, `GET /drives/:id/stats` | 기본값 지정, 사용량 조회 |
-| `/vfs/*`, `/badger/*` | 요청의 `X-Drive-ID`로 대상 선택. 생략 시 본인의 기본 드라이브 사용 |
+| `/vfs/*`, `POST /badger/rotate` | 요청의 `X-Drive-ID`로 대상 선택. 생략 시 본인의 기본 드라이브 사용 |
 
 ### 요청과 응답
 
