@@ -132,7 +132,7 @@ DB를 사용하므로 유휴 스트림 때문에 종료를 무기한 막지 않�
 - `/auth`: 로그인, 로그아웃, 현재 사용자, 비밀번호 변경
 - `/admin`: 사용자 관리, 시스템/드라이브 상태, 감사 이벤트
 - `/vfs`: 생성, 조회, 수정, 이동, 복사, 삭제, backup/restore
-- `/badger`: Badger 사용자의 key 진단, 통계, 암호화 키 회전
+- `POST /badger/rotate`: 선택한 Badger 드라이브의 암호화 키 회전
 - `/sse`: 사용자별 구독자, 발행, client 목록
 
 SSE broker는 서버 단위 객체 하나를 사용하지만 client와 message를 사용자 ID로
@@ -149,7 +149,7 @@ CLI는 `govfs login`에서 서버 URL, 사용자 이름, 비밀번호를 입력�
 
 ## Implementation vs Design
 
-- `/badger/*`와 CLI `badger rotate`는 Badger 전용이며 LocalStorage에서는 지원하지 않는다.
+- `POST /badger/rotate`와 CLI `rotate`는 Badger 전용이며 LocalStorage에서는 지원하지 않는다.
 - 서버에 연결되지 않았던 `internal/cloud` 구현은 제거했다. 클라우드 연동은 현재 제공하지 않는다.
 - `vfs.idleTimeout`은 사용 중이 아닌 드라이브를 자동으로 닫는다. 0이면 비활성화한다.
 - Read/Seek 벤치마크는 동일 파일을 반복하므로 warm-cache 성능을 주로 측정한다.

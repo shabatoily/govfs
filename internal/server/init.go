@@ -217,8 +217,6 @@ func registerRoutes(app *fiber.App, ctx serverContext) {
 
 	app.Route("/badger", func(router fiber.Router) {
 		router.Use(jwtAuth, userAuth, middlewares.Audit(ctx.Users))
-		router.Get("/keys", withBadger(ctx.Drives, (*handlers.BadgerHandler).AllKeys)).Name("keys")
-		router.Get("/stats", withBadger(ctx.Drives, (*handlers.BadgerHandler).Stats)).Name("stats")
 		router.Post("/rotate", withBadger(ctx.Drives, (*handlers.BadgerHandler).Rotate)).Name("rotate")
 	}, "badger.")
 

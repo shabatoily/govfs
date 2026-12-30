@@ -28,7 +28,7 @@ Fiber Server
 
 새 계정의 기본 저장 엔진을 정하는 `vfs.defaultDriver`는 `badger`, `bbolt`, `localstorage`를 지원합니다. 자세한 구조는
 [DESIGN.md](./DESIGN.md), 선택 기준은 [BENCHMARK.md](./BENCHMARK.md)를
-참조하세요. 암호화 키 rotation과 `/badger/*` 진단 API는 Badger 전용입니다.
+참조하세요. 암호화 키 교체(`POST /badger/rotate`)는 Badger 전용입니다.
 
 Badger 기본 캐시 한도는 사용자 드라이브별 인덱스 100 MiB, 블록 256 MiB입니다.
 큰 데이터의 반복 조회가 많은 환경에서는 `vfs.driver.badger.cacheSize`와
@@ -368,7 +368,7 @@ Web UI에서는 드라이브 메뉴로 탭의 대상을 변경합니다. CLI에�
 - `/admin`: 사용자, 서버 상태, 시스템 DB, 감사 이벤트 관리
 - `/drives`: [내 드라이브 관리](docs/features/MULTI_DRIVE.md#4-api와-클라이언트), 기본값 지정, 사용량 조회
 - `/vfs`: 선택한 드라이브의 파일과 backup/restore
-- `/badger`: 선택한 Badger 드라이브의 통계와 키 rotation
+- `POST /badger/rotate`: 선택한 Badger 드라이브의 암호화 키 교체
 - `/sse`: `GET /sse/subscribe`, `POST /sse/publish/:id?`, client 목록
 
 ## 전체 서버 백업과 복구
