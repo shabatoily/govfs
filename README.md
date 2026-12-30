@@ -309,7 +309,8 @@ stat <id>                     메타데이터
 cp <src> <dst>                로컬-VFS 간 복사
 mkdir <path>                  디렉터리 생성
 rm <path>                     파일 또는 디렉터리 삭제
-backup / restore / rotate     사용자 드라이브 유지보수
+backup / restore              사용자 드라이브 유지보수
+badger rotate                 Badger 드라이브 암호화 키 교체
 update [--check] [--server]    로컬 바이너리 업데이트
 mcp                           현재 CLI 세션으로 MCP 서버 실행
 ```
@@ -318,6 +319,9 @@ mcp                           현재 CLI 세션으로 MCP 서버 실행
 엔진은 서버가 허용한 `bbolt`, `badger`, `localstorage` 중에서 선택합니다.
 이름 변경과 삭제에는 `govfs-cli drives`에 표시되는 UUID를 사용합니다. 삭제는 `--yes`로
 확인해야 하며 기본 드라이브는 서버에서 삭제를 거부합니다.
+
+Badger 드라이브의 키를 교체하려면 `govfs-cli --drive <drive-id> badger rotate --new-key-path <file>`을 실행합니다.
+`--drive`를 생략하면 기본 드라이브를 사용합니다.
 
 관리자 계정으로 로그인한 뒤 `/admin` API 기능을 CLI에서도 사용할 수 있습니다.
 응답은 VFS 명령과 같은 표 형식으로 출력되며 이벤트 삭제 성공 시 출력 없이 종료합니다.
