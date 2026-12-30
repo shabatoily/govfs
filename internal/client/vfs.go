@@ -274,7 +274,7 @@ func (c *VFSClient) Restore(ctx context.Context, file io.ReadCloser) error {
 	return checkResponse[*any](resp, fiber.StatusOK, nil)
 }
 
-// Rotate는 데이터 암호화 키를 교체합니다. (비동기 처리)
+// Rotate는 선택한 Badger 드라이브의 암호화 키를 교체합니다.
 func (c *VFSClient) Rotate(ctx context.Context, newKey string) error {
 	cfg, err := createJSONConfig(ctx, map[string]string{"key": newKey})
 	if err != nil {
@@ -284,6 +284,11 @@ func (c *VFSClient) Rotate(ctx context.Context, newKey string) error {
 	resp, err := c.c.Post("/badger/rotate", cfg)
 	if err != nil {
 		return err
+	}
+
+	if resp.StatusCode() == fiber.StatusNotImplemented {
+		resp.Close()
+		return errors.New("key rotation is only supported for Badger drives; use --drive to select a Badger drive")
 	}
 
 	return checkResponse[*any](resp, fiber.StatusAccepted, nil)

@@ -27,6 +27,8 @@ describe('Sidebar Component', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         // Reset appState
+        appState.adminPage = null;
+        appState.currentUser = null;
         appState.setCurrentPath('/');
         appState.setCurrentFile(null);
         appState.setFileList([]);
@@ -45,6 +47,21 @@ describe('Sidebar Component', () => {
 
         expect(screen.getByText('folder1')).toBeInTheDocument();
         expect(screen.getByText('file1.txt')).toBeInTheDocument();
+    });
+
+    it.each(['Server status', 'User management'])('hides file controls in %s and restores the explorer', async (page) => {
+        appState.currentUser = { id: 'admin', username: 'admin', role: 'admin' };
+        render(Sidebar);
+        await fireEvent.click(await screen.findByText('file1.txt'));
+
+        await fireEvent.click(screen.getByRole('button', { name: page }));
+        expect(screen.queryByRole('tree')).not.toBeInTheDocument();
+        expect(screen.queryByRole('searchbox')).not.toBeInTheDocument();
+        expect(screen.queryByTitle('New File')).not.toBeInTheDocument();
+
+        await fireEvent.click(screen.getByRole('button', { name: 'Back to files' }));
+        expect(screen.getByRole('tree')).toBeVisible();
+        expect(appState.currentFile).toEqual(mockFiles[1]);
     });
 
     it('should search files by name and clear the results', async () => {

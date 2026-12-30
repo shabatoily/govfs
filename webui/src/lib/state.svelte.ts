@@ -22,6 +22,8 @@ export interface Drive {
     name: string;
     driver: string;
     status: string;
+    createdAt: string;
+    updatedAt: string;
 }
 
 export class AppState {

@@ -15,7 +15,11 @@ import (
 
 // RegisterCommands는 VFS와 관련된 모든 CLI 명령을 등록합니다.
 func RegisterCommands(target *cobra.Command) {
-	target.AddCommand(NewBackupCommand(), NewRestoreCommand(), NewRotateCommand(),
+	badger := &cobra.Command{Use: "badger", Short: "Manage Badger drives"}
+	badger.AddCommand(NewRotateCommand())
+	legacyRotate := NewRotateCommand()
+	legacyRotate.Deprecated = "use govfs-cli badger rotate instead"
+	target.AddCommand(NewBackupCommand(), NewRestoreCommand(), badger, legacyRotate,
 		NewListCommand(), NewSearchCommand(), NewTreeCommand(), NewStatCommand(), NewCopyCommand(),
 		NewMkdirCommand(), NewRemoveCommand())
 }
@@ -97,8 +101,9 @@ func NewRotateCommand() *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   "rotate",
-		Short: "Rotate encryption key.",
-		Long:  "Rotate will rotate the encryption key.",
+		Short: "Rotate a Badger drive's encryption key",
+		Long:  "Rotate the encryption key of a Badger drive. Use --drive to select a drive, or omit it to use your default drive.",
+		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if newKeyPath == "" {
 				return fmt.Errorf("new key path is required")

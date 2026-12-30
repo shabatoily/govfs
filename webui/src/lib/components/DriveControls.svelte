@@ -7,6 +7,12 @@
     let driver = $state("");
     let busy = $state(false);
     let error = $state("");
+    const orderedDrives = $derived([...appState.drives].sort((a, b) => {
+        // UTC 타임스탬프의 Z를 제외하고 비교해 밀리초보다 작은 단위도 구분합니다.
+        const first = a.createdAt.slice(0, -1);
+        const second = b.createdAt.slice(0, -1);
+        return first < second ? -1 : first > second ? 1 : a.id.localeCompare(b.id);
+    }));
     const selected = $derived(appState.drives.find(drive => drive.id === appState.driveId));
 
     function openForm(next: "create" | "rename") {
@@ -67,13 +73,13 @@
     }
 </script>
 
-<div class="border-b border-gray-700 p-2">
-    <div class="flex flex-wrap items-center gap-2">
+<div class="shrink-0">
+    <div class="flex min-h-12 flex-wrap items-center gap-2 border-b border-gray-700 px-2 py-1.5">
         <label class="flex min-w-0 items-center gap-2">
             Drive
             <select class="min-w-0 rounded border border-gray-700 bg-gray-900 px-2 py-1"
                 value={appState.driveId} disabled={busy} onchange={(event) => onSelect(event.currentTarget.value)}>
-                {#each appState.drives as drive (drive.id)}
+                {#each orderedDrives as drive (drive.id)}
                     <option value={drive.id}>{drive.name} ({drive.driver})</option>
                 {/each}
             </select>
@@ -89,7 +95,7 @@
     </div>
 
     {#if mode}
-        <form class="mt-2 flex flex-wrap items-end gap-2" onsubmit={(event) => { event.preventDefault(); void save(); }}>
+        <form class="flex flex-wrap items-end gap-2 border-b border-gray-700 p-2" onsubmit={(event) => { event.preventDefault(); void save(); }}>
             <label class="grid gap-1 text-sm">
                 Drive name
                 <input class="rounded border border-gray-700 bg-gray-900 px-2 py-1" required bind:value={name} disabled={busy} />
@@ -111,5 +117,5 @@
                 onclick={() => { mode = null; error = ""; }}>Cancel</button>
         </form>
     {/if}
-    {#if error}<p class="mt-2 text-sm text-red-300" role="alert">{error}</p>{/if}
+    {#if error}<p class="px-2 py-1.5 text-sm text-red-300" role="alert">{error}</p>{/if}
 </div>

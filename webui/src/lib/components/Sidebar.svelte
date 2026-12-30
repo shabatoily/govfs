@@ -281,7 +281,10 @@
     }
 
     async function goHome() {
-        appState.adminPage = null;
+        if (appState.adminPage) {
+            appState.adminPage = null;
+            return;
+        }
         appState.setCurrentPath("/");
         await clearSearch();
     }
@@ -346,44 +349,46 @@
 >
     <!-- Header -->
     <div
-        class="h-10 border-b border-gray-700 flex items-center px-4 justify-between bg-gray-800"
+        class="min-h-12 shrink-0 border-b border-gray-700 flex items-center px-4 justify-between bg-gray-800"
     >
         <button
             class="text-xs font-bold text-gray-400 hover:text-white"
-            title="Go to Root"
-            onclick={goHome}>EXPLORER</button
+            title={appState.adminPage ? undefined : "Go to Root"}
+            onclick={goHome}>{appState.adminPage ? "Back to files" : "EXPLORER"}</button
         >
         <div class="flex gap-1">
-            <button
-                onclick={createNewFile}
-                class="p-1 hover:bg-gray-700 rounded text-gray-400 hover:text-white transition-colors"
-                title="New File"
-            >
-                <FilePlus size={16} />
-            </button>
-            <button
-                onclick={createNewDir}
-                class="p-1 hover:bg-gray-700 rounded text-gray-400 hover:text-white transition-colors"
-                title="New Folder"
-            >
-                <FolderPlus size={16} />
-            </button>
-            <button
-                onclick={handleRefresh}
-                class="p-1 hover:bg-gray-700 rounded text-gray-400 hover:text-white transition-colors"
-                title="Refresh"
-            >
-                <RefreshCw size={16} class={refreshIconClass} />
-            </button>
-            <button
-                onclick={() => deleteSelected()}
-                disabled={selectedItems.size === 0}
-                class="p-1 hover:bg-red-500 rounded text-gray-400 hover:text-white transition-colors disabled:opacity-30 disabled:pointer-events-none"
-                title="Delete Selected"
-            >
-                <Trash2 size={16} />
-            </button>
-            <div class="w-px h-4 bg-gray-600 mx-1 self-center"></div>
+            {#if !appState.adminPage}
+                <button
+                    onclick={createNewFile}
+                    class="p-1 hover:bg-gray-700 rounded text-gray-400 hover:text-white transition-colors"
+                    title="New File"
+                >
+                    <FilePlus size={16} />
+                </button>
+                <button
+                    onclick={createNewDir}
+                    class="p-1 hover:bg-gray-700 rounded text-gray-400 hover:text-white transition-colors"
+                    title="New Folder"
+                >
+                    <FolderPlus size={16} />
+                </button>
+                <button
+                    onclick={handleRefresh}
+                    class="p-1 hover:bg-gray-700 rounded text-gray-400 hover:text-white transition-colors"
+                    title="Refresh"
+                >
+                    <RefreshCw size={16} class={refreshIconClass} />
+                </button>
+                <button
+                    onclick={() => deleteSelected()}
+                    disabled={selectedItems.size === 0}
+                    class="p-1 hover:bg-red-500 rounded text-gray-400 hover:text-white transition-colors disabled:opacity-30 disabled:pointer-events-none"
+                    title="Delete Selected"
+                >
+                    <Trash2 size={16} />
+                </button>
+                <div class="w-px h-4 bg-gray-600 mx-1 self-center"></div>
+            {/if}
             <button
                 onclick={handleLogout}
                 class="p-1 hover:bg-red-500 rounded text-gray-400 hover:text-white transition-colors"
@@ -395,6 +400,7 @@
     </div>
 
     <form
+        hidden={!!appState.adminPage}
         class="border-b border-gray-700 p-2"
         onsubmit={(event) => {
             event.preventDefault();
@@ -425,8 +431,10 @@
         </div>
     </form>
 
+    {#if appState.adminPage}<div class="flex-1"></div>{/if}
     <!-- File List Tree -->
     <div
+        hidden={!!appState.adminPage}
         bind:this={treeElement}
         onkeydown={handleTreeKeydown}
         class="flex-1 overflow-y-auto p-2"
@@ -490,6 +498,7 @@
 
     <!-- Path Status -->
     <div
+        hidden={!!appState.adminPage}
         class="h-6 shrink-0 flex items-center border-t border-gray-700 px-2 text-xs text-gray-500 truncate bg-gray-950"
         title={appState.currentPath}
     >

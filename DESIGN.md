@@ -149,7 +149,7 @@ CLI는 `govfs login`에서 서버 URL, 사용자 이름, 비밀번호를 입력�
 
 ## Implementation vs Design
 
-- `/badger/*`와 CLI `rotate`는 Badger 전용이며 LocalStorage에서는 지원하지 않는다.
+- `/badger/*`와 CLI `badger rotate`는 Badger 전용이며 LocalStorage에서는 지원하지 않는다.
 - 서버에 연결되지 않았던 `internal/cloud` 구현은 제거했다. 클라우드 연동은 현재 제공하지 않는다.
 - `vfs.idleTimeout`은 사용 중이 아닌 드라이브를 자동으로 닫는다. 0이면 비활성화한다.
 - Read/Seek 벤치마크는 동일 파일을 반복하므로 warm-cache 성능을 주로 측정한다.

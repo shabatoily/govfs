@@ -385,6 +385,17 @@ func TestVFSClient_Admin_Rotate(t *testing.T) {
 	assert.NoError(t, err)
 }
 
+func TestVFSClient_RotateRequiresBadger(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNotImplemented)
+	}))
+	defer server.Close()
+
+	c := client.New(server.URL)
+	err := c.VFS().Rotate(context.Background(), "test-key")
+	require.ErrorContains(t, err, "only supported for Badger drives")
+}
+
 func TestVFSClient_Meta_Stat(t *testing.T) {
 	id := uuid.NewV4()
 	expectedMeta := types.MetaRes{
