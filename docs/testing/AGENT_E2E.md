@@ -182,7 +182,7 @@ go run ./tools/gen/text -count 3 -bytes 4096 -out "$RUN_DIR/fixtures"
 | UI-04 | 브라우저 | 빠른 파일 전환 후 잘못된 파일에 내용·저장이 적용되지 않음, 코멘트 저장 확인 |
 | AUTH-01 | HTTP/UI | 관리자와 일반 사용자 A/B 준비. 미인증·비활성·만료·역할 제한, 사용자 데이터 격리 검증 |
 | ADMIN-01 | HTTP/UI | 사용자 생성/변경, 상태·이벤트·시스템 조회 등 기존 사용자 검증 문서 전체 수행 |
-| DRIVER-01 | HTTP/CLI | Badger keys/stats/rotate 검증. LocalStorage에서는 지원 여부/거부 응답 확인 |
+| DRIVER-01 | HTTP/CLI | Badger 키 교체 검증. 다른 엔진에서는 `501` 응답 확인 |
 | RECOVERY-01 | 서버+MCP | 정상 종료·재시작 뒤 파일/메타데이터 유지, MCP 재연결 뒤 변경 작업 성공 |
 
 현재 라우트 목록과 행렬을 비교하고 모든 등록 작업이 적어도 한 사례에 대응하도록 기록한다. 관리·보안 사례의 상세 절차는 [사용자 시스템 검증](../features/USER_SYSTEM_VALIDATION.md)을 따르되 서버 주소·저장소를 본 실행 값으로 바꾼다. 서비스 설치/제거 및 운영체제 서비스 관리, 스트레스/성능 측정은 이 전수 테스트 범위 밖이다.
