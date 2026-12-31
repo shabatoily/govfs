@@ -5,10 +5,10 @@ go 1.27.0
 require (
 	github.com/dgraph-io/badger/v4 v4.9.6
 	github.com/goccy/go-json v0.12.0
-	github.com/gofiber/contrib/v3/jwt v1.2.15
+	github.com/gofiber/contrib/v3/jwt v1.2.16
 	github.com/gofiber/fiber/v3 v3.8.0
 	github.com/golang-jwt/jwt/v5 v5.4.0
-	github.com/jedib0t/go-pretty/v6 v6.9.6
+	github.com/jedib0t/go-pretty/v6 v6.10.0
 	github.com/joho/godotenv v1.5.1
 	github.com/kardianos/service v1.3.0
 	github.com/modelcontextprotocol/go-sdk v1.9.1
@@ -18,7 +18,7 @@ require (
 	github.com/spf13/viper v1.21.0
 	github.com/stretchr/testify v1.12.1
 	github.com/swaggo/swag/v2 v2.0.0-rc6
-	github.com/valyala/fasthttp v1.84.0
+	github.com/valyala/fasthttp v1.85.0
 	go.etcd.io/bbolt v1.5.1
 	golang.org/x/crypto v0.62.0
 	golang.org/x/sys v0.51.0
@@ -46,8 +46,8 @@ require (
 	github.com/go-openapi/swag/typeutils v0.29.2 // indirect
 	github.com/go-openapi/swag/yamlutils v0.29.2 // indirect
 	github.com/go-viper/mapstructure/v2 v2.5.0 // indirect
-	github.com/gofiber/schema v1.11.3 // indirect
-	github.com/gofiber/utils/v2 v2.6.6 // indirect
+	github.com/gofiber/schema v1.11.4 // indirect
+	github.com/gofiber/utils/v2 v2.6.7 // indirect
 	github.com/google/flatbuffers v25.12.19+incompatible // indirect
 	github.com/google/jsonschema-go v0.4.3 // indirect
 	github.com/google/uuid v1.6.0 // indirect
